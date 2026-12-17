@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type DragEvent } from 'react'
+import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react'
 import { Chess, type Move, type Square } from 'chess.js'
 import './index.css'
 import './ChessLab-Analyse.css'
+import './ChessLab-Features.css'
 
 const tabs = [
   { id: 'play', label: 'Spielen', icon: '♟' },
@@ -45,23 +46,6 @@ function gradeLabel(grade: MoveGrade) {
   return grade === 'Inaccuracy' ? 'Ungenauigkeit' : grade === 'Mistake' ? 'Fehler' : grade === 'Blunder' ? 'Patzer' : grade === 'Excellent' ? 'Ausgezeichnet' : grade === 'Brilliant' ? 'Brillant' : grade === 'Great' ? 'Großartig' : grade === 'Best' ? 'Bester Zug' : grade === 'Good' ? 'Gut' : grade === 'Miss' ? 'Chance verpasst' : 'Eröffnung'
 }
 
-function gradeBadge(grade: MoveGrade) {
-  const badges: Record<MoveGrade, { symbol: string; label: string }> = {
-    Brilliant: { symbol: '◆', label: 'Brilliant' },
-    Great: { symbol: '★', label: 'Great' },
-    Best: { symbol: '✓', label: 'Best' },
-    Excellent: { symbol: '✓', label: 'Excellent' },
-    Good: { symbol: '·', label: 'Good' },
-    Book: { symbol: '▤', label: 'Book' },
-    Inaccuracy: { symbol: '?!', label: 'Inaccuracy' },
-    Mistake: { symbol: '?', label: 'Mistake' },
-    Miss: { symbol: '×', label: 'Miss' },
-    Blunder: { symbol: '‼', label: 'Blunder' },
-  }
-
-  return badges[grade]
-}
-
 type ArchivedGame = {
   id: string
   date: string
@@ -71,11 +55,6 @@ type ArchivedGame = {
   opponent: string
   moves: number
   source: 'ChessLab' | 'PGN-Import'
-}
-
-type ReplayPosition = {
-  fen: string
-  move: Move | null
 }
 
 const GAME_ARCHIVE_KEY = 'chesslab-game-archive-v1'
@@ -110,18 +89,7 @@ function getApproximateSkillLevel(rating: number) {
 
 function getApproximateSearchDepth(rating: number) {
   const progress = (rating - BOT_RATING_MIN) / (1320 - BOT_RATING_MIN)
-  return Math.max(1, Math.min(10, Math.round(1 + progress * 9)))
-}
-
-function getRandomMoveChance(rating: number) {
-  if (rating <= 200) return 0.68
-  if (rating <= 400) return 0.58
-  if (rating <= 600) return 0.46
-  if (rating <= 800) return 0.34
-  if (rating <= 1000) return 0.21
-  if (rating <= 1200) return 0.09
-  if (rating < 1320) return 0.04
-  return 0
+  return Math.max(1, Math.min(8, Math.round(1 + progress * 7)))
 }
 
 const RATING_STORAGE_KEY = 'chesslab-rating-v1'
@@ -180,6 +148,47 @@ function formatRatingChange(value: number | null) {
   return '±0 Rating'
 }
 
+
+type TrainingQuestion = {
+  id: string
+  topic: string
+  level: 'Einsteiger' | 'Mittel' | 'Fortgeschritten'
+  prompt: string
+  choices: string[]
+  answer: number
+  explanation: string
+}
+
+const TRAINING_QUESTIONS: TrainingQuestion[] = [
+  { id: 'fork-1', topic: 'Gabel', level: 'Einsteiger', prompt: 'Welche Idee beschreibt eine Gabel am besten?', choices: ['Eine Figur greift gleichzeitig zwei oder mehr Ziele an.', 'Ein Bauer wird auf die Grundreihe gezogen.', 'Der König wird durch eine eigene Figur gedeckt.'], answer: 0, explanation: 'Bei einer Gabel bedroht eine Figur mehrere gegnerische Ziele gleichzeitig. Der Gegner kann meist nur eine Drohung abwehren.' },
+  { id: 'pin-1', topic: 'Fesselung', level: 'Einsteiger', prompt: 'Wann ist eine Figur absolut gefesselt?', choices: ['Wenn sie angegriffen wird.', 'Wenn sie sich nicht bewegen darf, weil dahinter der eigene König steht.', 'Wenn sie am Brettrand steht.'], answer: 1, explanation: 'Bei einer absoluten Fesselung würde das Wegziehen den eigenen König ins Schach stellen. Der Zug ist deshalb illegal.' },
+  { id: 'mate-1', topic: 'Mattbild', level: 'Mittel', prompt: 'Was ist bei einem Mattangriff das wichtigste Kriterium?', choices: ['Möglichst viele Schachs geben.', 'Den gegnerischen König so einschränken, dass kein legaler Ausweg bleibt.', 'Zuerst alle Bauern tauschen.'], answer: 1, explanation: 'Schachmatt liegt nur vor, wenn der König im Schach steht und weder fliehen noch die Drohung blockieren oder die angreifende Figur schlagen kann.' },
+  { id: 'discovery-1', topic: 'Abzug', level: 'Mittel', prompt: 'Was macht einen Abzugsschach besonders gefährlich?', choices: ['Eine wegziehende Figur öffnet eine Linie für eine dahinterstehende Figur.', 'Ein Bauer zieht zwei Felder.', 'Der König zieht aus dem Schach.'], answer: 0, explanation: 'Beim Abzug öffnet eine Figur eine Angriffslinie. Zieht sie selbst mit Tempo, entsteht oft eine zusätzliche Drohung.' },
+  { id: 'overload-1', topic: 'Überlastung', level: 'Fortgeschritten', prompt: 'Eine Verteidigungsfigur schützt zwei wichtige Felder. Was ist ein typisches taktisches Motiv?', choices: ['Die Figur wird mit einer dritten Drohung überlastet.', 'Man tauscht automatisch alle Leichtfiguren.', 'Man zieht den König in die Mitte.'], answer: 0, explanation: 'Eine überlastete Figur kann nicht alle Aufgaben gleichzeitig erfüllen. Eine Ablenkung oder zusätzliche Drohung kann die Verteidigung sprengen.' },
+  { id: 'zwischenzug-1', topic: 'Zwischenzug', level: 'Fortgeschritten', prompt: 'Was ist ein Zwischenzug?', choices: ['Ein Zug, der vor dem erwarteten Zurückschlagen eine stärkere Drohung einschiebt.', 'Ein Zug ohne Schachnotation.', 'Ein Zug, der nur mit dem König möglich ist.'], answer: 0, explanation: 'Der Zwischenzug (Intermezzo) verändert die Zugreihenfolge. Statt automatisch zurückzuschlagen, setzt man zuerst eine stärkere Drohung.' },
+]
+
+type Opening = { id: string; name: string; eco: string; style: string; level: string; moves: string[]; idea: string; plan: string }
+const OPENINGS: Opening[] = [
+  { id: 'italian', name: 'Italienische Partie', eco: 'C50–C59', style: 'Offen · Entwicklung', level: 'Einsteiger', moves: ['1. e4 e5', '2. Nf3 Nc6', '3. Bc4 Bc5'], idea: 'Weiß entwickelt schnell Läufer und Springer und richtet den Blick auf f7.', plan: 'Rochieren, Zentrum mit c3 und d4 vorbereiten und Figuren aktiv halten.' },
+  { id: 'ruy', name: 'Spanische Partie', eco: 'C60–C99', style: 'Strategisch · Druck', level: 'Mittel', moves: ['1. e4 e5', '2. Nf3 Nc6', '3. Bb5 a6', '4. Ba4 Nf6'], idea: 'Der Läufer übt indirekten Druck auf den Springer c6 und damit auf e5 aus.', plan: 'Entwicklung abschließen, kurz rochieren und langfristigen Druck im Zentrum aufbauen.' },
+  { id: 'sicilian', name: 'Sizilianische Verteidigung', eco: 'B20–B99', style: 'Dynamisch · Gegenangriff', level: 'Mittel', moves: ['1. e4 c5', '2. Nf3 d6', '3. d4 cxd4', '4. Nxd4 Nf6'], idea: 'Schwarz bekämpft e4 asymmetrisch und erhält oft aktives Gegenspiel am Damenflügel.', plan: 'Auf Entwicklung achten und typische Hebel wie …d5 oder …b5 passend vorbereiten.' },
+  { id: 'french', name: 'Französische Verteidigung', eco: 'C00–C19', style: 'Solide · Bauernstruktur', level: 'Mittel', moves: ['1. e4 e6', '2. d4 d5', '3. Nc3 Nf6'], idea: 'Schwarz stellt das weiße Zentrum direkt infrage und erhält eine klare Bauernstruktur.', plan: 'Den Hebel …c5 vorbereiten und den zunächst passiven Damenläufer sinnvoll entwickeln.' },
+  { id: 'caro', name: 'Caro-Kann', eco: 'B10–B19', style: 'Solide · Positionell', level: 'Einsteiger', moves: ['1. e4 c6', '2. d4 d5', '3. Nc3 dxe4', '4. Nxe4'], idea: 'Schwarz unterstützt …d5 mit dem c-Bauern und strebt eine stabile Stellung an.', plan: 'Figuren harmonisch entwickeln und auf einen günstigen Moment für …c5 achten.' },
+  { id: 'queens-gambit', name: 'Damengambit', eco: 'D06–D69', style: 'Zentrum · Raum', level: 'Einsteiger', moves: ['1. d4 d5', '2. c4 e6', '3. Nc3 Nf6'], idea: 'Weiß bietet den c-Bauern an, um das schwarze Zentrum unter Druck zu setzen.', plan: 'Entwicklung und Zentrumskontrolle priorisieren; den Bauern c4 nicht um jeden Preis zurückholen.' },
+  { id: 'london', name: 'Londoner System', eco: 'D00–D05', style: 'System · Aufbau', level: 'Einsteiger', moves: ['1. d4 d5', '2. Nf3 Nf6', '3. Bf4 e6', '4. e3'], idea: 'Weiß entwickelt den Läufer früh nach f4 und baut eine flexible Struktur auf.', plan: 'e3, c3 und Bd3 sind typische Entwicklungszüge; auf den richtigen Moment für e4 achten.' },
+  { id: 'kings-indian', name: 'Königsindische Verteidigung', eco: 'E60–E99', style: 'Dynamisch · Angriff', level: 'Fortgeschritten', moves: ['1. d4 Nf6', '2. c4 g6', '3. Nc3 Bg7', '4. e4 d6'], idea: 'Schwarz lässt Weiß Raum im Zentrum und greift es später mit …e5 oder …c5 an.', plan: 'Königsflügelangriff und Zentrumsspiel koordinieren; Timing der Bauernhebel ist entscheidend.' },
+]
+
+const TRAINING_STORAGE_KEY = 'chesslab-training-progress-v1'
+const OPENING_STORAGE_KEY = 'chesslab-opening-favorites-v1'
+function loadTrainingProgress(): string[] {
+  try { const value = JSON.parse(localStorage.getItem(TRAINING_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [] } catch { return [] }
+}
+function loadOpeningFavorites(): string[] {
+  try { const value = JSON.parse(localStorage.getItem(OPENING_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [] } catch { return [] }
+}
+
 function App() {
   const [game, setGame] = useState(() => new Chess())
   const [selected, setSelected] = useState<Square | null>(null)
@@ -202,10 +211,14 @@ function App() {
   const [analysisRunning, setAnalysisRunning] = useState(false)
   const [gameArchive, setGameArchive] = useState<ArchivedGame[]>(loadGameArchive)
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null)
+  const [trainingProgress, setTrainingProgress] = useState<string[]>(loadTrainingProgress)
+  const [trainingIndex, setTrainingIndex] = useState(0)
+  const [trainingAnswer, setTrainingAnswer] = useState<number | null>(null)
+  const [trainingLevel, setTrainingLevel] = useState<'Alle' | TrainingQuestion['level']>('Alle')
+  const [openingFavorites, setOpeningFavorites] = useState<string[]>(loadOpeningFavorites)
+  const [selectedOpeningId, setSelectedOpeningId] = useState('italian')
+  const [openingFilter, setOpeningFilter] = useState('Alle')
   const [archiveMessage, setArchiveMessage] = useState('Abgeschlossene Partien werden hier automatisch gespeichert.')
-  const [replayPositions, setReplayPositions] = useState<ReplayPosition[]>([])
-  const [replayIndex, setReplayIndex] = useState(0)
-  const [replayPlaying, setReplayPlaying] = useState(false)
   const archivedFenRef = useRef<string | null>(null)
   const analysisWorkerRef = useRef<Worker | null>(null)
 
@@ -239,77 +252,10 @@ function App() {
 
   useEffect(() => () => { analysisWorkerRef.current?.terminate(); analysisWorkerRef.current = null }, [])
 
-  // Erstellt die Replay-Stellungen unabhängig von der laufenden Computerpartie.
-useEffect(() => {
-  setReplayPlaying(false)
-
-  const selectedGame = gameArchive.find(item => item.id === selectedArchiveId)
-
-  if (!selectedGame) {
-    setReplayPositions([])
-    setReplayIndex(0)
-    return
-  }
-
-  try {
-    const source = new Chess()
-    source.loadPgn(selectedGame.pgn)
-
-    const moves = source.history({ verbose: true })
-    const replay = new Chess()
-
-    const positions: ReplayPosition[] = [
-      { fen: replay.fen(), move: null },
-    ]
-
-    for (const move of moves) {
-      const applied = replay.move({
-        from: move.from,
-        to: move.to,
-        promotion: move.promotion,
-      })
-
-      if (!applied) break
-
-      positions.push({
-        fen: replay.fen(),
-        move: applied,
-      })
-    }
-
-    setReplayPositions(positions)
-    setReplayIndex(0)
-  } catch {
-    setReplayPositions([])
-    setReplayIndex(0)
-  }
-}, [gameArchive, selectedArchiveId])
-
-// Automatische Wiedergabe.
-useEffect(() => {
-  if (!replayPlaying || replayPositions.length <= 1) return
-
-  const timer = window.setInterval(() => {
-    setReplayIndex(current => {
-      if (current >= replayPositions.length - 1) {
-        setReplayPlaying(false)
-        return current
-      }
-
-      return current + 1
-    })
-  }, 900)
-
-  return () => window.clearInterval(timer)
-}, [replayPlaying, replayPositions.length])
-
   const legalMoves = selected
     ? game.moves({ square: selected, verbose: true })
     : []
   const allLegalMoves = game.moves({ verbose: true })
-  const replayPosition = replayPositions[replayIndex]
-  const replayGame = new Chess(replayPosition?.fen || new Chess().fen())
-  const replayMove = replayPosition?.move ?? null
 
   const files = orientation === 'w'
     ? ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
@@ -437,6 +383,13 @@ useEffect(() => {
     }
   }
 
+  useEffect(() => {
+    try {
+      localStorage.setItem(TRAINING_STORAGE_KEY, JSON.stringify(trainingProgress))
+      localStorage.setItem(OPENING_STORAGE_KEY, JSON.stringify(openingFavorites))
+    } catch { /* Local progress is optional. */ }
+  }, [trainingProgress, openingFavorites])
+
   // Persist settings and the local ChessLab rating.
   useEffect(() => {
     try {
@@ -505,24 +458,11 @@ useEffect(() => {
 
         try {
           const nextGame = copyGame(latestGame)
-
-let selectedMove = bestMove
-
-// Auf niedrigen Elo-Stufen macht Stockfish bewusst häufiger Fehler.
-if (Math.random() < getRandomMoveChance(botRatingRef.current)) {
-  const legalMoves = latestGame.moves({ verbose: true })
-
-  if (legalMoves.length > 0) {
-    const randomMove = legalMoves[Math.floor(Math.random() * legalMoves.length)]
-    selectedMove = `${randomMove.from}${randomMove.to}${randomMove.promotion || ''}`
-  }
-}
-
-const applied = nextGame.move({
-  from: selectedMove.slice(0, 2) as Square,
-  to: selectedMove.slice(2, 4) as Square,
-  promotion: (selectedMove[4] as 'q' | 'r' | 'b' | 'n') || 'q',
-})
+          const applied = nextGame.move({
+            from: bestMove.slice(0, 2) as Square,
+            to: bestMove.slice(2, 4) as Square,
+            promotion: (bestMove[4] as 'q' | 'r' | 'b' | 'n') || 'q',
+          })
           if (!applied) {
             setEngineStatus('Computerzug konnte nicht ausgeführt werden.')
             return
@@ -741,6 +681,51 @@ const applied = nextGame.move({
   const isHumanTurn = playMode === 'local' || game.turn() === playerColor
   const isThinking = playMode === 'computer' && !isHumanTurn && !game.isGameOver()
 
+  const filteredTraining = trainingLevel === 'Alle' ? TRAINING_QUESTIONS : TRAINING_QUESTIONS.filter(item => item.level === trainingLevel)
+  const currentTraining = filteredTraining[trainingIndex % Math.max(1, filteredTraining.length)]
+  const selectedOpening = OPENINGS.find(item => item.id === selectedOpeningId) || OPENINGS[0]
+  const filteredOpenings = openingFilter === 'Alle' ? OPENINGS : OPENINGS.filter(item => item.level === openingFilter)
+  const archiveInsights = useMemo(() => {
+    const results = { white: 0, black: 0, draws: 0, totalMoves: 0, openings: {} as Record<string, number> }
+    for (const item of gameArchive) {
+      if (item.result === '1-0') results.white++
+      else if (item.result === '0-1') results.black++
+      else if (item.result === '1/2-1/2') results.draws++
+      results.totalMoves += item.moves || 0
+      try {
+        const parsed = new Chess()
+        parsed.loadPgn(item.pgn)
+        const firstMoves = parsed.history().slice(0, 6).join(' ')
+        const match = OPENINGS.find(opening => {
+          const signature = opening.moves.slice(0, 2).map(move => move.replace(/^\d+\. /, '')).join(' ')
+          return firstMoves.startsWith(signature)
+        })
+        const name = match?.name || 'Andere / nicht erkannt'
+        results.openings[name] = (results.openings[name] || 0) + 1
+      } catch { /* Ignore malformed imported PGNs in insights. */ }
+    }
+    return results
+  }, [gameArchive])
+  const openingEntries = Object.entries(archiveInsights.openings) as [string, number][]
+  const topOpening = openingEntries.sort((a, b) => b[1] - a[1])[0]
+
+  function answerTraining(index: number) {
+    if (!currentTraining || trainingAnswer !== null) return
+    setTrainingAnswer(index)
+    if (index === currentTraining.answer && !trainingProgress.includes(currentTraining.id)) {
+      setTrainingProgress(previous => [...previous, currentTraining.id])
+    }
+  }
+
+  function nextTrainingQuestion() {
+    setTrainingIndex(value => (value + 1) % Math.max(1, filteredTraining.length))
+    setTrainingAnswer(null)
+  }
+
+  function toggleOpeningFavorite(id: string) {
+    setOpeningFavorites(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])
+  }
+
   function renderPlayerCard(kind: 'opponent' | 'player') {
     const isOpponent = kind === 'opponent'
     const name = isOpponent ? 'Stockfish Lite' : 'Du'
@@ -803,11 +788,7 @@ const applied = nextGame.move({
                         event.dataTransfer.setData('text/plain', square)
                       }}
                     >
-                      <img
-  src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`}
-  alt=""
-  draggable={false}
-/>
+                      <img src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`} alt="" draggable={false} />
                     </span>
                   )}
                 </div>
@@ -818,72 +799,6 @@ const applied = nextGame.move({
     )
   }
 
- function renderReplayBoard() {
-  const currentAnalyzedMove = replayIndex > 0
-    ? analysisMoves[replayIndex - 1]
-    : undefined
-
-  return (
-    <div className="replay-board-frame">
-      <div className="chessboard replay-board">
-        {ranks.flatMap(rank =>
-          files.map(file => {
-            const square = `${file}${rank}` as Square
-            const piece = replayGame.get(square)
-            const isLight = (files.indexOf(file) + ranks.indexOf(rank)) % 2 === 0
-            const isFrom = replayMove?.from === square
-            const isTo = replayMove?.to === square
-
-            const showGrade =
-              isTo &&
-              currentAnalyzedMove &&
-              currentAnalyzedMove.to === square
-
-            const badge = showGrade
-              ? gradeBadge(currentAnalyzedMove.grade)
-              : null
-
-            return (
-              <div
-                key={square}
-                className={`square ${isLight ? 'light' : 'dark'} ${isFrom ? 'replay-from' : ''} ${isTo ? 'replay-to' : ''}`}
-              >
-                {rank === ranks[0] && (
-                  <span className="coordinate file-coordinate">{file}</span>
-                )}
-
-                {file === files[0] && (
-                  <span className="coordinate rank-coordinate">{rank}</span>
-                )}
-
-                {piece && (
-                  <span className={`piece ${piece.color === 'w' ? 'white-piece' : 'black-piece'}`}>
-                    <img
-                      src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`}
-                      alt=""
-                      draggable={false}
-                    />
-                  </span>
-                )}
-
-                {badge && (
-                  <span
-                    className={`replay-grade-badge grade-${currentAnalyzedMove!.grade.toLowerCase()}`}
-                    title={badge.label}
-                    aria-label={badge.label}
-                  >
-                    {badge.symbol}
-                  </span>
-                )}
-              </div>
-            )
-          })
-        )}
-      </div>
-    </div>
-  )
-}
-  
   function renderPlay() {
     return (
       <div className="play-layout">
@@ -1173,20 +1088,6 @@ const applied = nextGame.move({
     setArchiveMessage('Partie aus dem Archiv entfernt.')
   }
 
-  function renderFeature(title: string, description: string, icon: string) {
-    return (
-      <section className="feature-page">
-        <div className="feature-icon">{icon}</div>
-        <span className="eyebrow">CHESSLAB</span>
-        <h2>{title}</h2>
-        <p>{description}</p>
-        <div className="feature-grid">
-          <div className="feature-card"><span className="eyebrow">IN VORBEREITUNG</span><h3>Dein Schachbereich</h3><p>Hier entsteht dein persönlicher Bereich für {title.toLowerCase()}.</p></div>
-          <div className="feature-card"><span className="eyebrow">ENGINE</span><h3>Stockfish 19 Lite</h3><p>Die lokale Schachengine bildet die Grundlage für Computerpartien und spätere Analysen.</p></div>
-        </div>
-      </section>
-    )
-  }
 
   return (
     <main className="app-shell">
@@ -1257,99 +1158,6 @@ const applied = nextGame.move({
                 <div><strong>{gameArchive.find(item => item.id === selectedArchiveId)?.moves ?? 0} Halbzüge</strong><small>{gameArchive.find(item => item.id === selectedArchiveId)?.opponent ?? 'Keine Partie ausgewählt'}</small></div>
                 <button className="primary-button" onClick={startGameAnalysis} disabled={analysisRunning || !engineReady || !selectedArchiveId}>{analysisRunning ? 'Analysiere …' : 'Ausgewählte Partie analysieren'}</button>
               </div>
-              {replayPositions.length > 0 && (
-  <div className="replay-panel card-surface">
-    <div className="section-heading">
-      <h3>Partie-Replay</h3>
-      <span>
-        Zug {replayIndex} / {replayPositions.length - 1}
-      </span>
-    </div>
-
-    {renderReplayBoard()}
-
-    <div className="replay-controls">
-      <button
-        onClick={() => {
-          setReplayPlaying(false)
-          setReplayIndex(0)
-        }}
-        disabled={replayIndex === 0}
-        title="Zum Anfang"
-      >
-        ⏮
-      </button>
-
-      <button
-        onClick={() => {
-          setReplayPlaying(false)
-          setReplayIndex(index => Math.max(0, index - 1))
-        }}
-        disabled={replayIndex === 0}
-        title="Vorheriger Zug"
-      >
-        ◀
-      </button>
-
-      <button
-        className="replay-play-button"
-        onClick={() => {
-          if (replayIndex >= replayPositions.length - 1) {
-            setReplayIndex(0)
-            setReplayPlaying(true)
-          } else {
-            setReplayPlaying(value => !value)
-          }
-        }}
-      >
-        {replayPlaying ? 'Ⅱ Pause' : '▶ Abspielen'}
-      </button>
-
-      <button
-        onClick={() => {
-          setReplayPlaying(false)
-          setReplayIndex(index => Math.min(replayPositions.length - 1, index + 1))
-        }}
-        disabled={replayIndex >= replayPositions.length - 1}
-        title="Nächster Zug"
-      >
-        ▶
-      </button>
-
-      <button
-        onClick={() => {
-          setReplayPlaying(false)
-          setReplayIndex(replayPositions.length - 1)
-        }}
-        disabled={replayIndex >= replayPositions.length - 1}
-        title="Zum Ende"
-      >
-        ⏭
-      </button>
-    </div>
-
-    <div className="replay-move-list">
-      {replayPositions.slice(1).map((position, index) => {
-        const move = position.move!
-        const isCurrent = replayIndex === index + 1
-
-        return (
-          <button
-            key={`${index}-${move.from}-${move.to}`}
-            className={`replay-move ${isCurrent ? 'active' : ''}`}
-            onClick={() => {
-              setReplayPlaying(false)
-              setReplayIndex(index + 1)
-            }}
-          >
-            <span>{Math.floor(index / 2) + 1}{move.color === 'w' ? '.' : '…'}</span>
-            <strong>{move.san}</strong>
-          </button>
-        )
-      })}
-    </div>
-  </div>
-)}
               <p className="analysis-status">{analysisStatus}</p>
               {analysisMoves.length > 0 && (
                 <>
@@ -1362,23 +1170,7 @@ const applied = nextGame.move({
                   <div className="analysis-moves card-surface">
                     <div className="section-heading"><h3>Zug-für-Zug-Bewertung</h3><span>{analysisMoves.length} Bewertungen</span></div>
                     {analysisMoves.map((move, index) => (
-                      <div
-  className={`analysis-move-row ${replayIndex === index + 1 ? 'replay-selected-move' : ''}`}
-  key={`${move.number}-${move.color}-${index}`}
-  role="button"
-  tabIndex={0}
-  onClick={() => {
-    setReplayPlaying(false)
-    setReplayIndex(index + 1)
-  }}
-  onKeyDown={event => {
-    if (event.key === 'Enter' || event.key === ' ') {
-      event.preventDefault()
-      setReplayPlaying(false)
-      setReplayIndex(index + 1)
-    }
-  }}
->
+                      <div className="analysis-move-row" key={`${move.number}-${move.color}-${index}`}>
                         <span className="analysis-move-number">{move.number}{move.color === 'w' ? '.' : '…'}</span>
                         <strong>{move.san}</strong>
                         <span className={`analysis-grade grade-${move.grade.toLowerCase()}`}>{gradeLabel(move.grade)}</span>
@@ -1391,22 +1183,98 @@ const applied = nextGame.move({
               <div className="analysis-note">Die Analyse läuft lokal mit Stockfish. Die Bewertungskategorien sind eine eigene Annäherung an Chess.com; Book-, Brilliant- und Miss-Erkennung sind heuristisch und nicht identisch mit deren proprietärer Analyse.</div>
             </section>
           )}
-          {activeTab === 'training' && renderFeature('Training', 'Verbessere deine Taktik und dein Schachverständnis.', '◎')}
-          {activeTab === 'openings' && renderFeature('Eröffnungen', 'Entdecke Eröffnungen und lerne wichtige Varianten.', '▤')}
+          {activeTab === 'training' && (
+            <section className="feature-page training-page">
+              <div className="feature-icon">◎</div><span className="eyebrow">CHESSLAB ACADEMY</span>
+              <h2>Training, das dich besser macht.</h2>
+              <p>Kurze Schachlektionen zu Taktik, Strategie und Mattbildern. Dein Fortschritt wird lokal auf diesem Gerät gespeichert.</p>
+              <div className="stats-overview">
+                <div className="stat-tile"><span>AUFGABEN GELÖST</span><strong>{trainingProgress.length}</strong><small>von {TRAINING_QUESTIONS.length} Lernkarten</small></div>
+                <div className="stat-tile"><span>FORTSCHRITT</span><strong>{Math.round(trainingProgress.length / TRAINING_QUESTIONS.length * 100)}%</strong><small>Dein persönlicher Lernstand</small></div>
+                <div className="stat-tile"><span>NOCH OFFEN</span><strong>{TRAINING_QUESTIONS.length - trainingProgress.length}</strong><small>Neue Konzepte entdecken</small></div>
+              </div>
+              <div className="training-toolbar">
+                <div className="section-heading"><h3>Taktik & Wissen</h3><span>{filteredTraining.length} Lernkarten</span></div>
+                <select value={trainingLevel} onChange={event => { setTrainingLevel(event.target.value as typeof trainingLevel); setTrainingIndex(0); setTrainingAnswer(null) }}>
+                  <option>Alle</option><option>Einsteiger</option><option>Mittel</option><option>Fortgeschritten</option>
+                </select>
+              </div>
+              {currentTraining && (
+                <article className="training-question-card card-surface">
+                  <div className="training-question-meta"><span className="eyebrow">{currentTraining.topic.toUpperCase()}</span><span className="training-level">{currentTraining.level}</span><span>{trainingProgress.includes(currentTraining.id) ? '✓ Bereits gelöst' : `Karte ${trainingIndex + 1} / ${filteredTraining.length}`}</span></div>
+                  <h3>{currentTraining.prompt}</h3>
+                  <div className="training-answers">
+                    {currentTraining.choices.map((choice, index) => (
+                      <button key={choice} className={`training-answer ${trainingAnswer === index ? (index === currentTraining.answer ? 'correct' : 'incorrect') : ''} ${trainingAnswer !== null && index === currentTraining.answer ? 'correct' : ''}`} onClick={() => answerTraining(index)} disabled={trainingAnswer !== null}>
+                        <span>{String.fromCharCode(65 + index)}</span>{choice}
+                      </button>
+                    ))}
+                  </div>
+                  {trainingAnswer !== null && (
+                    <div className={`training-explanation ${trainingAnswer === currentTraining.answer ? 'is-correct' : 'is-wrong'}`}>
+                      <strong>{trainingAnswer === currentTraining.answer ? 'Richtig erkannt!' : 'Noch nicht ganz.'}</strong><p>{currentTraining.explanation}</p>
+                      <button className="primary-button" onClick={nextTrainingQuestion}>Nächste Aufgabe →</button>
+                    </div>
+                  )}
+                </article>
+              )}
+              <div className="feature-grid">
+                <div className="feature-card"><span className="eyebrow">TAKTIK</span><h3>Erkenne Muster</h3><p>Gabeln, Fesselungen, Abzüge und Zwischenzüge gehören zu den wichtigsten taktischen Motiven.</p></div>
+                <div className="feature-card"><span className="eyebrow">ROUTINE</span><h3>Lieber regelmäßig</h3><p>Ein paar bewusst gelöste Aufgaben täglich helfen mehr als viele Züge ohne Nachdenken.</p></div>
+              </div>
+            </section>
+          )}
+          {activeTab === 'openings' && (
+            <section className="feature-page openings-page">
+              <div className="feature-icon">▤</div><span className="eyebrow">OPENING EXPLORER</span>
+              <h2>Finde deinen Eröffnungsstil.</h2><p>Eine kompakte Bibliothek mit typischen Zugfolgen, Ideen und Plänen. Markiere Linien, die du lernen möchtest.</p>
+              <div className="opening-toolbar">
+                <select value={openingFilter} onChange={event => setOpeningFilter(event.target.value)}><option>Alle</option><option>Einsteiger</option><option>Mittel</option><option>Fortgeschritten</option></select>
+                <span>{filteredOpenings.length} Eröffnungen · {openingFavorites.length} Favoriten</span>
+              </div>
+              <div className="opening-library">
+                <div className="opening-list card-surface">
+                  {filteredOpenings.map(opening => (
+                    <button key={opening.id} className={`opening-list-item ${selectedOpeningId === opening.id ? 'active' : ''}`} onClick={() => setSelectedOpeningId(opening.id)}>
+                      <span><strong>{opening.name}</strong><small>{opening.eco} · {opening.level}</small></span><span>{openingFavorites.includes(opening.id) ? '★' : '›'}</span>
+                    </button>
+                  ))}
+                </div>
+                <article className="opening-detail card-surface">
+                  <div className="opening-detail-top"><span className="eyebrow">{selectedOpening.eco}</span><button className={`favorite-button ${openingFavorites.includes(selectedOpening.id) ? 'active' : ''}`} onClick={() => toggleOpeningFavorite(selectedOpening.id)}>{openingFavorites.includes(selectedOpening.id) ? '★ Gespeichert' : '☆ Merken'}</button></div>
+                  <h3>{selectedOpening.name}</h3><span className="opening-style">{selectedOpening.style} · {selectedOpening.level}</span>
+                  <div className="opening-moves">{selectedOpening.moves.map((move, index) => <span key={`${selectedOpening.id}-${index}`}>{move}</span>)}</div>
+                  <div className="opening-idea"><strong>Grundidee</strong><p>{selectedOpening.idea}</p></div>
+                  <div className="opening-idea"><strong>Typischer Plan</strong><p>{selectedOpening.plan}</p></div>
+                  <p className="analysis-note">Die Zugfolge ist ein Einstieg in die Eröffnung, keine vollständige Theorievariante. Prüfe konkrete Abweichungen immer anhand der aktuellen Stellung.</p>
+                </article>
+              </div>
+            </section>
+          )}
           {activeTab === 'stats' && (
             <section className="feature-page stats-page">
-              <div className="feature-icon">▥</div><span className="eyebrow">DEIN FORTSCHRITT</span><h2>Deine Statistiken</h2><p>Deine lokale ChessLab-Wertung und deine Ergebnisse gegen Stockfish.</p>
+              <div className="feature-icon">▥</div><span className="eyebrow">DEIN FORTSCHRITT</span><h2>Dein Schach in Zahlen.</h2><p>Eine Übersicht deiner ChessLab-Wertung und aller lokal gespeicherten oder importierten Partien.</p>
               <div className="stats-overview">
-                <div className="stat-tile"><span>AKTUELLES RATING</span><strong>{ratingProfile.rating}</strong><small>{ratingProfile.ratedGames < 10 ? 'Provisorische Einstufung' : 'Lokale ChessLab-Wertung'}</small></div>
-                <div className="stat-tile"><span>PARTIEN</span><strong>{ratingProfile.ratedGames}</strong><small>Gewertete Computerpartien</small></div>
-                <div className="stat-tile"><span>SIEGQUOTE</span><strong>{ratingProfile.ratedGames ? Math.round((ratingProfile.wins + ratingProfile.draws * 0.5) / ratingProfile.ratedGames * 100) : 0}%</strong><small>Siege plus halbe Remis</small></div>
+                <div className="stat-tile"><span>CHESSLAB RATING</span><strong>{ratingProfile.rating}</strong><small>{ratingProfile.ratedGames < 10 ? 'Provisorische Einstufung' : 'Lokale Wertung'}</small></div>
+                <div className="stat-tile"><span>GEWERTETE PARTIEN</span><strong>{ratingProfile.ratedGames}</strong><small>{ratingProfile.wins} Siege · {ratingProfile.draws} Remis · {ratingProfile.losses} Niederlagen</small></div>
+                <div className="stat-tile"><span>PUNKTEQUOTE</span><strong>{ratingProfile.ratedGames ? Math.round((ratingProfile.wins + ratingProfile.draws * 0.5) / ratingProfile.ratedGames * 100) : 0}%</strong><small>Siege plus halbe Remis</small></div>
+                <div className="stat-tile"><span>PARTIEN IM ARCHIV</span><strong>{gameArchive.length}</strong><small>{archiveInsights.totalMoves} Halbzüge insgesamt</small></div>
               </div>
-              <div className="rating-history-card"><div className="section-heading"><h3>Rating-Verlauf</h3><span>Letzte {ratingProfile.ratingHistory.length} Werte</span></div><div className="rating-chart">{ratingProfile.ratingHistory.map((value, index) => {
-                const min = Math.min(...ratingProfile.ratingHistory)
-                const max = Math.max(...ratingProfile.ratingHistory)
-                const height = max === min ? 50 : 18 + ((value - min) / (max - min)) * 72
-                return <div className="rating-chart-column" key={`${index}-${value}`}><span style={{ height: `${height}%` }} title={`${value}`} /><small>{value}</small></div>
-              })}</div></div>
+              <div className="stats-two-column">
+                <div className="rating-history-card"><div className="section-heading"><h3>Rating-Verlauf</h3><span>Letzte {ratingProfile.ratingHistory.length} Werte</span></div><div className="rating-chart">{ratingProfile.ratingHistory.map((value, index) => {
+                  const min = Math.min(...ratingProfile.ratingHistory); const max = Math.max(...ratingProfile.ratingHistory)
+                  const height = max === min ? 50 : 18 + ((value - min) / (max - min)) * 72
+                  return <div className="rating-chart-column" key={`${index}-${value}`}><span style={{ height: `${height}%` }} title={`${value}`} /><small>{value}</small></div>
+                })}</div></div>
+                <div className="stats-result-card card-surface"><div className="section-heading"><h3>Archiv-Ergebnisse</h3><span>{archiveInsights.white + archiveInsights.black + archiveInsights.draws} Partien</span></div>
+                  <div className="result-stat-row"><span>Weiß gewinnt</span><strong>{archiveInsights.white}</strong></div><div className="result-stat-row"><span>Schwarz gewinnt</span><strong>{archiveInsights.black}</strong></div><div className="result-stat-row"><span>Remis</span><strong>{archiveInsights.draws}</strong></div>
+                  <div className="result-bar"><span style={{ width: `${gameArchive.length ? archiveInsights.white / gameArchive.length * 100 : 0}%` }} /><span style={{ width: `${gameArchive.length ? archiveInsights.draws / gameArchive.length * 100 : 0}%` }} /><span style={{ width: `${gameArchive.length ? archiveInsights.black / gameArchive.length * 100 : 0}%` }} /></div>
+                </div>
+              </div>
+              <div className="stats-result-card card-surface"><div className="section-heading"><h3>Deine Eröffnungen</h3><span>Aus archivierten PGNs erkannt</span></div>
+                {topOpening ? <><div className="top-opening-stat"><strong>{topOpening[0]}</strong><span>{topOpening[1]} {topOpening[1] === 1 ? 'Partie' : 'Partien'}</span></div>{openingEntries.map(([name,count]) => <div className="opening-stat-row" key={name}><span>{name}</span><strong>{count}</strong></div>)}</> : <p className="empty-state">Sobald Partien in deinem Archiv liegen, zeigen wir hier deine meistgespielten Eröffnungen.</p>}
+              </div>
+              <div className="analysis-note">Hinweis: Archiv-Ergebnisse zeigen die im PGN gespeicherten Ergebnisse aus Sicht von Weiß und Schwarz. Deine persönliche Wertung wird separat nur aus gewerteten Computerpartien berechnet. Alle Daten bleiben lokal auf diesem Gerät.</div>
             </section>
           )}
         </div>
