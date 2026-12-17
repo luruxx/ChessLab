@@ -4,6 +4,11 @@ import './index.css'
 import './ChessLab-Analyse.css'
 import './ChessLab-Features.css'
 import { loadMatePuzzleStats, OpeningPositionBoard, PuzzleTrainer, type MatePuzzleStats } from './ChessLab-Training'
+import {
+  classifyOpeningMoves,
+  type OpeningInfo,
+} from './ChessLab-OpeningBook'
+
 
 const tabs = [
   { id: 'play', label: 'Spielen', icon: '♟' },
@@ -29,19 +34,41 @@ type AnalyzedMove = {
   after: number
 }
 
-function classifyMove(loss: number, ply: number, san: string, isBestMove: boolean): MoveGrade {
-  // Opening label is a practical heuristic, not a verified opening-book lookup.
-  if (ply <= 10 && loss <= 25) return 'Book'
-  if (isBestMove && loss <= 12) return 'Best'
-  if (loss <= 5 && san.includes('+')) return 'Brilliant'
-  if (loss <= 8) return 'Great'
-  if (loss <= 20) return 'Excellent'
-  if (loss <= 45) return 'Good'
-  if (loss <= 90) return 'Inaccuracy'
-  if (loss <= 180) return 'Mistake'
-  if (loss <= 300) return 'Miss'
-  return 'Blunder'
+type ReplayPosition = {
+  fen: string
+  move: Move | null
 }
+
+
+function classifyMove(
+  loss: number,
+  isBestMove: boolean,
+  before: number,
+  after: number,
+  color: Color
+): MoveGrade {
+  // Opening moves are not automatically book moves.
+  // Only moves that match a verified opening line should receive Book.
+  if (isBestMove) return 'Best';
+
+  // Evaluation from the perspective of the player who made the move.
+  const beforeForMover = color === 'w' ? before : -before;
+  const afterForMover = color === 'w' ? after : -after;
+
+  // A missed opportunity: the player had a clear advantage
+  // but allowed that advantage to disappear.
+  if (beforeForMover >= 200 && afterForMover <= 100) {
+    return 'Miss';
+  }
+
+  if (loss <= 3) return 'Great';
+  if (loss <= 15) return 'Excellent';
+  if (loss <= 40) return 'Good';
+  if (loss <= 90) return 'Inaccuracy';
+  if (loss <= 180) return 'Mistake';
+  return 'Blunder';
+}
+
 
 function gradeLabel(grade: MoveGrade) {
   return grade === 'Inaccuracy' ? 'Ungenauigkeit' : grade === 'Mistake' ? 'Fehler' : grade === 'Blunder' ? 'Patzer' : grade === 'Excellent' ? 'Ausgezeichnet' : grade === 'Brilliant' ? 'Brillant' : grade === 'Great' ? 'Großartig' : grade === 'Best' ? 'Bester Zug' : grade === 'Good' ? 'Gut' : grade === 'Miss' ? 'Chance verpasst' : 'Eröffnung'
@@ -219,6 +246,7 @@ function App() {
   const [lastRatingChange, setLastRatingChange] = useState<number | null>(null)
   const [lastResult, setLastResult] = useState('')
   const [analysisMoves, setAnalysisMoves] = useState<AnalyzedMove[]>([])
+  const [analysisOpening, setAnalysisOpening] = useState<OpeningInfo | null>(null)
   const [analysisStatus, setAnalysisStatus] = useState('Bereit für die Analyse')
   const [analysisRunning, setAnalysisRunning] = useState(false)
   const [gameArchive, setGameArchive] = useState<ArchivedGame[]>(loadGameArchive)
@@ -229,6 +257,9 @@ function App() {
   const [openingFilter, setOpeningFilter] = useState('Alle')
   const [openingSearch, setOpeningSearch] = useState('')
   const [archiveMessage, setArchiveMessage] = useState('Abgeschlossene Partien werden hier automatisch gespeichert.')
+  const [replayPositions, setReplayPositions] = useState<ReplayPosition[]>([])
+  const [replayIndex, setReplayIndex] = useState(0)
+  const [replayPlaying, setReplayPlaying] = useState(false)
   const archivedFenRef = useRef<string | null>(null)
   const analysisWorkerRef = useRef<Worker | null>(null)
 
@@ -419,6 +450,8 @@ function App() {
       return
     }
 
+
+
     workerRef.current = worker
     worker.onmessage = (event: MessageEvent) => {
       const line = String(event.data).trim()
@@ -505,6 +538,62 @@ function App() {
     }
   }, [])
 
+  useEffect(() => {
+  const selectedGame = gameArchive.find(item => item.id === selectedArchiveId)
+
+  setReplayPlaying(false)
+  setReplayIndex(0)
+
+  if (!selectedGame) {
+    setReplayPositions([])
+    return
+  }
+
+  try {
+    const source = new Chess()
+    source.loadPgn(selectedGame.pgn)
+
+    const moves = source.history({ verbose: true })
+    const replay = new Chess()
+    const positions: ReplayPosition[] = [
+      { fen: replay.fen(), move: null },
+    ]
+
+    for (const move of moves) {
+      const played = replay.move({
+        from: move.from,
+        to: move.to,
+        promotion: move.promotion,
+      })
+
+      if (played) {
+        positions.push({ fen: replay.fen(), move: played })
+      }
+    }
+
+    setReplayPositions(positions)
+  } catch {
+    setReplayPositions([])
+  }
+}, [selectedArchiveId, gameArchive])
+
+useEffect(() => {
+  if (!replayPlaying) return
+
+  const timer = window.setInterval(() => {
+    setReplayIndex(current => {
+      if (current >= replayPositions.length - 1) {
+        setReplayPlaying(false)
+        return current
+      }
+
+      return current + 1
+    })
+  }, 900)
+
+  return () => window.clearInterval(timer)
+}, [replayPlaying, replayPositions.length])
+  
   // Ask the engine to move whenever it is the computer's turn.
   useEffect(() => {
     if (
@@ -688,6 +777,14 @@ function App() {
   const history = game.history()
   const verboseHistory = game.history({ verbose: true })
   const lastMove = verboseHistory.at(-1)
+  const replayPosition = replayPositions[replayIndex]
+const replayGame = useMemo(() => {
+  const position = new Chess()
+  if (replayPosition) position.load(replayPosition.fen)
+  return position
+}, [replayPosition])
+
+const replayMove = replayPosition?.move ?? null
   const isHumanTurn = playMode === 'local' || game.turn() === playerColor
   const isThinking = playMode === 'computer' && !isHumanTurn && !game.isGameOver()
 
@@ -800,6 +897,84 @@ function App() {
     )
   }
 
+  function renderReplayBoard() {
+  const replayFiles = orientation === 'w'
+    ? ['a', 'b', 'c', 'd', 'e', 'f', 'g', 'h']
+    : ['h', 'g', 'f', 'e', 'd', 'c', 'b', 'a']
+
+  const replayRanks = orientation === 'w'
+    ? [8, 7, 6, 5, 4, 3, 2, 1]
+    : [1, 2, 3, 4, 5, 6, 7, 8]
+
+    const replayGrade = replayIndex > 0
+    ? analysisMoves[replayIndex - 1]
+    : undefined
+  
+    return (
+    <div className="replay-board-frame">
+      <div className="replay-board">
+        {replayRanks.flatMap(rank =>
+          replayFiles.map(file => {
+            const square = `${file}${rank}` as Square
+            const piece = replayGame.get(square)
+            const isLight =
+              (replayFiles.indexOf(file) + replayRanks.indexOf(rank)) % 2 === 0
+
+            const isFrom = replayMove?.from === square
+            const isTo = replayMove?.to === square
+
+            return (
+              <div
+                key={square}
+                className={`square ${isLight ? 'light' : 'dark'} ${isFrom ? 'replay-from' : ''} ${isTo ? 'replay-to' : ''}`}
+              >
+                {rank === replayRanks[0] && (
+                  <span className="coordinate file-coordinate">{file}</span>
+                )}
+                {file === replayFiles[0] && (
+                  <span className="coordinate rank-coordinate">{rank}</span>
+                )}
+                                {piece && (
+                  <span className={`piece ${piece.color === 'w' ? 'white-piece' : 'black-piece'}`}>
+                    <img
+                      src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`}
+                      alt=""
+                      draggable={false}
+                    />
+                  </span>
+                )}
+
+                {isTo && replayGrade &&
+                  replayGrade.to === square &&
+                  replayGrade.from === replayMove?.from && (
+                    <span
+                      className={`replay-grade-badge grade-${replayGrade.grade.toLowerCase()}`}
+                      title={gradeLabel(replayGrade.grade)}
+                      aria-label={gradeLabel(replayGrade.grade)}
+                    >
+                      {{
+                        Brilliant: '✦',
+                        Great: '★',
+                        Best: '✓',
+                        Excellent: '✓',
+                        Good: '•',
+                        Book: 'B',
+                        Inaccuracy: '?!',
+                        Mistake: '?',
+                        Miss: '?!',
+                        Blunder: '‼',
+                      }[replayGrade.grade]}
+                    </span>
+                  )}
+              </div>
+            )
+          })
+        )}
+      </div>
+    </div>
+  )
+}
+  
   function renderPlay() {
     return (
       <div className="play-layout">
@@ -920,7 +1095,7 @@ function App() {
     )
   }
 
-  function startGameAnalysis() {
+ async function startGameAnalysis() {
     if (!engineReady) {
       setAnalysisStatus('Stockfish wird noch geladen. Bitte kurz warten.')
       return
@@ -947,11 +1122,25 @@ function App() {
       return
     }
 
+    setAnalysisOpening(null)
+    setAnalysisStatus('Eröffnungsdatenbank wird geladen …')
+
+    let openingClassification
+
+    try {
+      openingClassification = await classifyOpeningMoves(sourceMoves)
+      setAnalysisOpening(openingClassification.opening)
+    } catch (error) {
+      console.error('Opening database error:', error)
+      setAnalysisRunning(false)
+      setAnalysisStatus('Eröffnungsdatenbank konnte nicht geladen werden.')
+      return
+    }
+
     analysisWorkerRef.current?.terminate()
     const worker = new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`)
     analysisWorkerRef.current = worker
     setAnalysisMoves([])
-    setAnalysisRunning(true)
     setAnalysisStatus('Stockfish analysiert jede Stellung …')
 
     const replay = new Chess()
@@ -966,27 +1155,46 @@ function App() {
     let positionIndex = 0
     let latestScore = 0
     let latestDepth = 0
-    const finish = () => {
+        const finish = () => {
       const results: AnalyzedMove[] = []
+
       for (let i = 1; i < positions.length; i++) {
         const move = positions[i].move!
         const before = evaluations[i - 1]
         const after = evaluations[i]
-        const loss = Math.max(0, move.color === 'w' ? before - after : after - before)
+        const loss = Math.max(
+          0,
+          move.color === 'w' ? before - after : after - before
+        )
+
         const playedUci = `${move.from}${move.to}${move.promotion || ''}`
         const isBest = bestMoves[i - 1] === playedUci
+
         results.push({
-          number: Math.ceil(i / 2), color: move.color, san: move.san,
-          from: move.from, to: move.to,
-          grade: classifyMove(loss, i, move.san, isBest),
-          loss: Math.round(loss), before, after,
+          number: Math.ceil(i / 2),
+          color: move.color,
+          san: move.san,
+          from: move.from,
+          to: move.to,
+          grade: openingClassification.bookPlyIndices.has(i)
+            ? 'Book'
+            : classifyMove(loss, isBest, before, after, move.color),
+          loss: Math.round(loss),
+          before,
+          after,
         })
       }
+
       setAnalysisMoves(results)
       setAnalysisRunning(false)
-      setAnalysisStatus(`Analyse für ${selectedGame.opponent} abgeschlossen · ${results.length} Halbzüge bewertet`)
+      setAnalysisStatus(
+        `Analyse für ${selectedGame.opponent} abgeschlossen · ${results.length} Halbzüge bewertet`
+      )
+
       worker.terminate()
-      if (analysisWorkerRef.current === worker) analysisWorkerRef.current = null
+      if (analysisWorkerRef.current === worker) {
+        analysisWorkerRef.current = null
+      }
     }
 
     const analyzeNext = () => {
@@ -994,7 +1202,7 @@ function App() {
       latestScore = 0
       latestDepth = 0
       worker.postMessage(`position fen ${positions[positionIndex].fen}`)
-      worker.postMessage('go depth 11')
+      worker.postMessage('go depth 13')
     }
 
     worker.onmessage = (event: MessageEvent) => {
@@ -1160,6 +1368,116 @@ function App() {
                 <button className="primary-button" onClick={startGameAnalysis} disabled={analysisRunning || !engineReady || !selectedArchiveId}>{analysisRunning ? 'Analysiere …' : 'Ausgewählte Partie analysieren'}</button>
               </div>
               <p className="analysis-status">{analysisStatus}</p>
+              {analysisOpening && (
+  <p className="analysis-opening">
+    Erkannte Eröffnung:
+    <strong> {analysisOpening.eco} · {analysisOpening.name}</strong>
+  </p>
+)}
+              
+              {replayPositions.length > 0 && (
+  <div className="replay-panel card-surface">
+    <div className="section-heading">
+      <h3>Partie-Replay</h3>
+      <span>
+        Zug {replayIndex} / {replayPositions.length - 1}
+      </span>
+    </div>
+
+    {renderReplayBoard()}
+
+    <div className="replay-controls">
+      <button
+        onClick={() => {
+          setReplayPlaying(false)
+          setReplayIndex(0)
+        }}
+        title="Zum Anfang"
+        aria-label="Zum Anfang"
+      >
+        ⏮
+      </button>
+
+      <button
+        onClick={() => {
+          setReplayPlaying(false)
+          setReplayIndex(index => Math.max(0, index - 1))
+        }}
+        title="Vorheriger Zug"
+        aria-label="Vorheriger Zug"
+      >
+        ◀
+      </button>
+
+      <button
+        className="primary-button"
+        onClick={() => {
+          if (replayIndex >= replayPositions.length - 1) {
+            setReplayIndex(0)
+            setReplayPlaying(true)
+          } else {
+            setReplayPlaying(value => !value)
+          }
+        }}
+      >
+        {replayPlaying ? 'Pause' : '▶ Abspielen'}
+      </button>
+
+      <button
+        onClick={() => {
+          setReplayPlaying(false)
+          setReplayIndex(index =>
+            Math.min(replayPositions.length - 1, index + 1)
+          )
+        }}
+        title="Nächster Zug"
+        aria-label="Nächster Zug"
+      >
+        ▶
+      </button>
+
+      <button
+        onClick={() => {
+          setReplayPlaying(false)
+          setReplayIndex(replayPositions.length - 1)
+        }}
+        title="Zum Ende"
+        aria-label="Zum Ende"
+      >
+        ⏭
+      </button>
+    </div>
+
+    <div className="replay-move-list">
+      {replayPositions.slice(1).map((position, index) => {
+        const move = position.move!
+        const analysisMove = analysisMoves[index]
+
+        return (
+          <button
+            key={`${index}-${move.san}`}
+            className={`replay-move ${replayIndex === index + 1 ? 'active' : ''}`}
+            onClick={() => {
+              setReplayPlaying(false)
+              setReplayIndex(index + 1)
+            }}
+          >
+            <small>
+              {move.color === 'w' ? `${Math.ceil((index + 1) / 2)}.` : '…'}
+            </small>
+            <strong>{move.san}</strong>
+            {analysisMove && (
+              <span className={`replay-grade-badge grade-${analysisMove.grade.toLowerCase()}`}>
+                {gradeLabel(analysisMove.grade)}
+              </span>
+            )}
+          </button>
+        )
+      })}
+    </div>
+  </div>
+)}
+
               {analysisMoves.length > 0 && (
                 <>
                   <div className="analysis-summary-grid">
@@ -1171,7 +1489,23 @@ function App() {
                   <div className="analysis-moves card-surface">
                     <div className="section-heading"><h3>Zug-für-Zug-Bewertung</h3><span>{analysisMoves.length} Bewertungen</span></div>
                     {analysisMoves.map((move, index) => (
-                      <div className="analysis-move-row" key={`${move.number}-${move.color}-${index}`}>
+                      <div
+  className="analysis-move-row"
+  key={`${move.number}-${move.color}-${index}`}
+  role="button"
+  tabIndex={0}
+  onClick={() => {
+    setReplayPlaying(false)
+    setReplayIndex(index + 1)
+  }}
+  onKeyDown={event => {
+    if (event.key === 'Enter' || event.key === ' ') {
+      event.preventDefault()
+      setReplayPlaying(false)
+      setReplayIndex(index + 1)
+    }
+  }}
+>
                         <span className="analysis-move-number">{move.number}{move.color === 'w' ? '.' : '…'}</span>
                         <strong>{move.san}</strong>
                         <span className={`analysis-grade grade-${move.grade.toLowerCase()}`}>{gradeLabel(move.grade)}</span>
