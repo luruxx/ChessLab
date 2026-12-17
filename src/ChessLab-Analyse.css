@@ -1,0 +1,294 @@
+
+
+/* ChessLab move analysis */
+.analysis-page { width: 100%; }
+.analysis-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 18px; margin: 26px 0 12px; padding: 18px 20px; border: 1px solid var(--border, rgba(255,255,255,.09)); border-radius: 16px; background: var(--surface, rgba(255,255,255,.035)); }
+.analysis-toolbar > div { display: grid; gap: 5px; }
+.analysis-toolbar strong { font-size: 1.05rem; }
+.analysis-toolbar small, .analysis-status, .analysis-move-row small { color: var(--muted, #9aa49c); }
+.primary-button { border: 0; border-radius: 10px; padding: 12px 18px; background: var(--green-bright, #91b99a); color: #102017; font-weight: 750; cursor: pointer; }
+.primary-button:disabled { opacity: .55; cursor: wait; }
+.analysis-status { margin: 10px 2px 18px; font-size: .9rem; }
+.analysis-summary-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(125px, 1fr)); gap: 10px; margin: 18px 0; }
+.analysis-grade-tile { display: grid; gap: 5px; padding: 14px; border: 1px solid var(--border, rgba(255,255,255,.08)); border-radius: 12px; background: var(--surface, rgba(255,255,255,.035)); }
+.analysis-grade-tile strong { font-size: 1.45rem; }
+.analysis-grade-tile span { color: var(--muted, #9aa49c); font-size: .78rem; }
+.analysis-moves { margin-top: 18px; padding: 18px; }
+.analysis-move-row { display: grid; grid-template-columns: 42px minmax(45px, 1fr) minmax(120px, 1.2fr) 95px; align-items: center; gap: 12px; padding: 12px 4px; border-top: 1px solid var(--border, rgba(255,255,255,.07)); }
+.analysis-move-number, .analysis-move-row small { font-variant-numeric: tabular-nums; font-size: .82rem; }
+.analysis-grade { display: inline-flex; width: fit-content; padding: 5px 9px; border-radius: 7px; font-size: .78rem; font-weight: 750; background: rgba(150,160,150,.13); color: #b9c2ba; }
+.grade-brilliant { color: #36d6c3; background: rgba(54,214,195,.13); }
+.grade-great { color: #4fc4df; background: rgba(79,196,223,.13); }
+.grade-best { color: #82c76b; background: rgba(130,199,107,.13); }
+.grade-excellent { color: #9acb74; background: rgba(154,203,116,.13); }
+.grade-good { color: #b5c0b4; background: rgba(181,192,180,.12); }
+.grade-book { color: #c5a5ed; background: rgba(197,165,237,.13); }
+.grade-inaccuracy { color: #e5c45d; background: rgba(229,196,93,.13); }
+.grade-mistake, .grade-miss { color: #ed9b52; background: rgba(237,155,82,.13); }
+.grade-blunder { color: #ef7373; background: rgba(239,115,115,.13); }
+.analysis-note { margin-top: 18px; padding: 14px 16px; border-left: 3px solid var(--green-bright, #91b99a); border-radius: 8px; background: var(--surface, rgba(255,255,255,.035)); color: var(--muted, #9aa49c); font-size: .84rem; line-height: 1.55; }
+@media (max-width: 640px) { .analysis-toolbar { align-items: stretch; flex-direction: column; } .analysis-move-row { grid-template-columns: 34px 1fr auto; gap: 8px; } .analysis-move-row small { grid-column: 2 / -1; } .analysis-moves { padding: 12px; } }
+
+/* Persistent game archive */
+.archive-panel { margin-top: 24px; padding: 18px; }
+.archive-actions { display: flex; align-items: center; gap: 14px; flex-wrap: wrap; margin-top: 14px; }
+.archive-import-button { display: inline-flex; align-items: center; justify-content: center; position: relative; overflow: hidden; }
+.archive-import-button input { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0; cursor: pointer; }
+.archive-storage-note { color: var(--muted, #9aa49c); font-size: .82rem; }
+.archive-empty { display: grid; gap: 6px; padding: 24px 12px; text-align: center; border: 1px dashed var(--border, rgba(255,255,255,.14)); border-radius: 12px; }
+.archive-empty span { color: var(--muted, #9aa49c); font-size: .88rem; }
+.archive-list { display: grid; gap: 8px; margin-top: 12px; }
+.archive-row { display: flex; align-items: stretch; gap: 8px; border: 1px solid var(--border, rgba(255,255,255,.08)); border-radius: 11px; background: rgba(255,255,255,.025); overflow: hidden; }
+.archive-row.selected { border-color: var(--green-bright, #91b99a); background: rgba(145,185,154,.08); }
+.archive-select { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex: 1; min-width: 0; padding: 13px 14px; border: 0; background: transparent; color: inherit; text-align: left; cursor: pointer; }
+.archive-game-main { display: grid; gap: 5px; min-width: 0; }
+.archive-game-main strong { overflow-wrap: anywhere; }
+.archive-game-main small { color: var(--muted, #9aa49c); font-size: .78rem; }
+.archive-result { flex: 0 0 auto; padding: 5px 8px; border-radius: 7px; color: var(--muted, #aab3ab); background: rgba(255,255,255,.06); font-size: .76rem; font-weight: 700; }
+.archive-result.white-win { color: #8fca9b; background: rgba(100,190,120,.12); }
+.archive-result.black-win { color: #e6a1a1; background: rgba(220,100,100,.12); }
+.archive-result.draw { color: #d3bd83; background: rgba(210,180,100,.12); }
+.archive-delete { width: 42px; flex: 0 0 42px; border: 0; border-left: 1px solid var(--border, rgba(255,255,255,.07)); background: transparent; color: var(--muted, #9aa49c); font-size: 1.3rem; cursor: pointer; }
+.archive-delete:hover { color: #ef7373; background: rgba(239,115,115,.08); }
+@media (max-width: 640px) { .archive-panel { padding: 13px; } .archive-select { align-items: flex-start; flex-direction: column; gap: 8px; } .archive-result { align-self: flex-start; } }
+
+
+/* Partie-Replay */
+.replay-panel {
+  margin-top: 22px;
+  padding: 22px;
+}
+
+.replay-board-frame {
+  width: min(100%, 620px);
+  margin: 20px auto;
+}
+
+.replay-board {
+  width: 100%;
+  aspect-ratio: 1;
+  display: grid;
+  grid-template-columns: repeat(8, minmax(0, 1fr));
+  grid-template-rows: repeat(8, minmax(0, 1fr));
+  overflow: hidden;
+  border-radius: 10px;
+}
+
+.replay-board .square {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  aspect-ratio: 1;
+}
+
+.replay-board .piece {
+  width: 100%;
+  height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.replay-board .piece img {
+  width: 88%;
+  height: 88%;
+  object-fit: contain;
+  pointer-events: none;
+}
+
+.replay-board .replay-from {
+  box-shadow: inset 0 0 0 999px rgba(245, 196, 66, 0.38);
+}
+
+.replay-board .replay-to {
+  box-shadow: inset 0 0 0 999px rgba(67, 190, 112, 0.48);
+}
+
+.replay-controls {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 9px;
+  margin: 16px 0 20px;
+}
+
+.replay-controls button {
+  min-width: 42px;
+  min-height: 40px;
+  border: 1px solid var(--border, rgba(255,255,255,0.12));
+  border-radius: 9px;
+  background: var(--surface-raised, rgba(255,255,255,0.06));
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.replay-controls button:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.replay-controls .replay-play-button {
+  min-width: 120px;
+  padding: 0 16px;
+  font-weight: 700;
+}
+
+.replay-move-list {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(82px, 1fr));
+  gap: 7px;
+  max-height: 230px;
+  overflow-y: auto;
+  padding: 4px;
+}
+
+.replay-move {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  padding: 9px 7px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: var(--surface-raised, rgba(255,255,255,0.05));
+  color: inherit;
+  cursor: pointer;
+  font: inherit;
+}
+
+.replay-move span {
+  opacity: 0.55;
+  font-size: 0.82em;
+}
+
+.replay-move strong {
+  font-size: 0.92em;
+}
+
+.replay-move.active {
+  border-color: var(--green-bright, #91b99a);
+  background: rgba(100, 170, 115, 0.17);
+}
+
+.analysis-move-row[role="button"] {
+  cursor: pointer;
+}
+
+.analysis-move-row[role="button"]:hover,
+.analysis-move-row.replay-selected-move {
+  background: rgba(100, 170, 115, 0.13);
+}
+
+@media (max-width: 600px) {
+  .replay-panel {
+    padding: 14px;
+  }
+
+  .replay-board-frame {
+    width: 100%;
+  }
+
+  .replay-controls {
+    gap: 6px;
+  }
+
+  .replay-controls button {
+    min-width: 36px;
+    min-height: 38px;
+  }
+}
+
+
+/* ChessLab – Zugbewertungs-Badges auf dem Replay-Brett */
+
+.replay-board .square {
+  position: relative;
+  overflow: visible;
+}
+
+.replay-grade-badge {
+  position: absolute;
+  z-index: 5;
+  top: 3px;
+  right: 3px;
+  width: clamp(17px, 24%, 27px);
+  height: clamp(17px, 24%, 27px);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  font-family: Arial, sans-serif;
+  font-size: clamp(10px, 1.7vw, 15px);
+  font-weight: 900;
+  line-height: 1;
+  color: white;
+  background: #777;
+  box-shadow:
+    0 2px 5px rgba(0, 0, 0, 0.35),
+    inset 0 1px 1px rgba(255, 255, 255, 0.25);
+  pointer-events: none;
+  animation: replayBadgeAppear 180ms ease-out;
+}
+
+.replay-grade-badge.grade-brilliant {
+  background: #26bfc4;
+  color: #063e43;
+}
+
+.replay-grade-badge.grade-great {
+  background: #36b978;
+  color: #063c23;
+}
+
+.replay-grade-badge.grade-best {
+  background: #20a85b;
+  color: white;
+}
+
+.replay-grade-badge.grade-excellent {
+  background: #70b94c;
+  color: #153b0a;
+}
+
+.replay-grade-badge.grade-good {
+  background: #8caa62;
+  color: #263716;
+}
+
+.replay-grade-badge.grade-book {
+  background: #9a72d0;
+  color: white;
+}
+
+.replay-grade-badge.grade-inaccuracy {
+  background: #e7c343;
+  color: #493800;
+}
+
+.replay-grade-badge.grade-mistake {
+  background: #e99537;
+  color: #512800;
+}
+
+.replay-grade-badge.grade-miss {
+  background: #e45b52;
+  color: white;
+}
+
+.replay-grade-badge.grade-blunder {
+  background: #d94343;
+  color: white;
+}
+
+@keyframes replayBadgeAppear {
+  from {
+    opacity: 0;
+    transform: scale(0.65);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
