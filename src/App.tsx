@@ -3,6 +3,7 @@ import { Chess, type Move, type Square } from 'chess.js'
 import './index.css'
 import './ChessLab-Analyse.css'
 import './ChessLab-Features.css'
+import { loadMatePuzzleStats, OpeningPositionBoard, PuzzleTrainer, type MatePuzzleStats } from './ChessLab-Training'
 
 const tabs = [
   { id: 'play', label: 'Spielen', icon: '♟' },
@@ -149,42 +150,53 @@ function formatRatingChange(value: number | null) {
 }
 
 
-type TrainingQuestion = {
+type Opening = {
   id: string
-  topic: string
+  name: string
+  eco: string
+  style: string
   level: 'Einsteiger' | 'Mittel' | 'Fortgeschritten'
-  prompt: string
-  choices: string[]
-  answer: number
-  explanation: string
+  moves: string[]
+  idea: string
+  plan: string
+  popular?: boolean
 }
 
-const TRAINING_QUESTIONS: TrainingQuestion[] = [
-  { id: 'fork-1', topic: 'Gabel', level: 'Einsteiger', prompt: 'Welche Idee beschreibt eine Gabel am besten?', choices: ['Eine Figur greift gleichzeitig zwei oder mehr Ziele an.', 'Ein Bauer wird auf die Grundreihe gezogen.', 'Der König wird durch eine eigene Figur gedeckt.'], answer: 0, explanation: 'Bei einer Gabel bedroht eine Figur mehrere gegnerische Ziele gleichzeitig. Der Gegner kann meist nur eine Drohung abwehren.' },
-  { id: 'pin-1', topic: 'Fesselung', level: 'Einsteiger', prompt: 'Wann ist eine Figur absolut gefesselt?', choices: ['Wenn sie angegriffen wird.', 'Wenn sie sich nicht bewegen darf, weil dahinter der eigene König steht.', 'Wenn sie am Brettrand steht.'], answer: 1, explanation: 'Bei einer absoluten Fesselung würde das Wegziehen den eigenen König ins Schach stellen. Der Zug ist deshalb illegal.' },
-  { id: 'mate-1', topic: 'Mattbild', level: 'Mittel', prompt: 'Was ist bei einem Mattangriff das wichtigste Kriterium?', choices: ['Möglichst viele Schachs geben.', 'Den gegnerischen König so einschränken, dass kein legaler Ausweg bleibt.', 'Zuerst alle Bauern tauschen.'], answer: 1, explanation: 'Schachmatt liegt nur vor, wenn der König im Schach steht und weder fliehen noch die Drohung blockieren oder die angreifende Figur schlagen kann.' },
-  { id: 'discovery-1', topic: 'Abzug', level: 'Mittel', prompt: 'Was macht einen Abzugsschach besonders gefährlich?', choices: ['Eine wegziehende Figur öffnet eine Linie für eine dahinterstehende Figur.', 'Ein Bauer zieht zwei Felder.', 'Der König zieht aus dem Schach.'], answer: 0, explanation: 'Beim Abzug öffnet eine Figur eine Angriffslinie. Zieht sie selbst mit Tempo, entsteht oft eine zusätzliche Drohung.' },
-  { id: 'overload-1', topic: 'Überlastung', level: 'Fortgeschritten', prompt: 'Eine Verteidigungsfigur schützt zwei wichtige Felder. Was ist ein typisches taktisches Motiv?', choices: ['Die Figur wird mit einer dritten Drohung überlastet.', 'Man tauscht automatisch alle Leichtfiguren.', 'Man zieht den König in die Mitte.'], answer: 0, explanation: 'Eine überlastete Figur kann nicht alle Aufgaben gleichzeitig erfüllen. Eine Ablenkung oder zusätzliche Drohung kann die Verteidigung sprengen.' },
-  { id: 'zwischenzug-1', topic: 'Zwischenzug', level: 'Fortgeschritten', prompt: 'Was ist ein Zwischenzug?', choices: ['Ein Zug, der vor dem erwarteten Zurückschlagen eine stärkere Drohung einschiebt.', 'Ein Zug ohne Schachnotation.', 'Ein Zug, der nur mit dem König möglich ist.'], answer: 0, explanation: 'Der Zwischenzug (Intermezzo) verändert die Zugreihenfolge. Statt automatisch zurückzuschlagen, setzt man zuerst eine stärkere Drohung.' },
-]
-
-type Opening = { id: string; name: string; eco: string; style: string; level: string; moves: string[]; idea: string; plan: string }
 const OPENINGS: Opening[] = [
-  { id: 'italian', name: 'Italienische Partie', eco: 'C50–C59', style: 'Offen · Entwicklung', level: 'Einsteiger', moves: ['1. e4 e5', '2. Nf3 Nc6', '3. Bc4 Bc5'], idea: 'Weiß entwickelt schnell Läufer und Springer und richtet den Blick auf f7.', plan: 'Rochieren, Zentrum mit c3 und d4 vorbereiten und Figuren aktiv halten.' },
-  { id: 'ruy', name: 'Spanische Partie', eco: 'C60–C99', style: 'Strategisch · Druck', level: 'Mittel', moves: ['1. e4 e5', '2. Nf3 Nc6', '3. Bb5 a6', '4. Ba4 Nf6'], idea: 'Der Läufer übt indirekten Druck auf den Springer c6 und damit auf e5 aus.', plan: 'Entwicklung abschließen, kurz rochieren und langfristigen Druck im Zentrum aufbauen.' },
-  { id: 'sicilian', name: 'Sizilianische Verteidigung', eco: 'B20–B99', style: 'Dynamisch · Gegenangriff', level: 'Mittel', moves: ['1. e4 c5', '2. Nf3 d6', '3. d4 cxd4', '4. Nxd4 Nf6'], idea: 'Schwarz bekämpft e4 asymmetrisch und erhält oft aktives Gegenspiel am Damenflügel.', plan: 'Auf Entwicklung achten und typische Hebel wie …d5 oder …b5 passend vorbereiten.' },
-  { id: 'french', name: 'Französische Verteidigung', eco: 'C00–C19', style: 'Solide · Bauernstruktur', level: 'Mittel', moves: ['1. e4 e6', '2. d4 d5', '3. Nc3 Nf6'], idea: 'Schwarz stellt das weiße Zentrum direkt infrage und erhält eine klare Bauernstruktur.', plan: 'Den Hebel …c5 vorbereiten und den zunächst passiven Damenläufer sinnvoll entwickeln.' },
-  { id: 'caro', name: 'Caro-Kann', eco: 'B10–B19', style: 'Solide · Positionell', level: 'Einsteiger', moves: ['1. e4 c6', '2. d4 d5', '3. Nc3 dxe4', '4. Nxe4'], idea: 'Schwarz unterstützt …d5 mit dem c-Bauern und strebt eine stabile Stellung an.', plan: 'Figuren harmonisch entwickeln und auf einen günstigen Moment für …c5 achten.' },
-  { id: 'queens-gambit', name: 'Damengambit', eco: 'D06–D69', style: 'Zentrum · Raum', level: 'Einsteiger', moves: ['1. d4 d5', '2. c4 e6', '3. Nc3 Nf6'], idea: 'Weiß bietet den c-Bauern an, um das schwarze Zentrum unter Druck zu setzen.', plan: 'Entwicklung und Zentrumskontrolle priorisieren; den Bauern c4 nicht um jeden Preis zurückholen.' },
-  { id: 'london', name: 'Londoner System', eco: 'D00–D05', style: 'System · Aufbau', level: 'Einsteiger', moves: ['1. d4 d5', '2. Nf3 Nf6', '3. Bf4 e6', '4. e3'], idea: 'Weiß entwickelt den Läufer früh nach f4 und baut eine flexible Struktur auf.', plan: 'e3, c3 und Bd3 sind typische Entwicklungszüge; auf den richtigen Moment für e4 achten.' },
-  { id: 'kings-indian', name: 'Königsindische Verteidigung', eco: 'E60–E99', style: 'Dynamisch · Angriff', level: 'Fortgeschritten', moves: ['1. d4 Nf6', '2. c4 g6', '3. Nc3 Bg7', '4. e4 d6'], idea: 'Schwarz lässt Weiß Raum im Zentrum und greift es später mit …e5 oder …c5 an.', plan: 'Königsflügelangriff und Zentrumsspiel koordinieren; Timing der Bauernhebel ist entscheidend.' },
+  { id: 'italian', name: 'Italienische Partie', eco: 'C50–C59', style: 'Offen · Entwicklung', level: 'Einsteiger', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Bc5'], idea: 'Weiß entwickelt den Läufer aktiv nach c4 und nimmt das empfindliche Feld f7 ins Visier. Die Stellung öffnet sich schnell und belohnt natürliche Entwicklung.', plan: 'Kurz rochieren, c3 und d4 vorbereiten und die Figuren zügig ins Spiel bringen. Als Schwarz hältst du mit …Nf6 und …d6 das Zentrum zusammen.' },
+  { id: 'kings-pawn', name: 'Königsbauernspiel', eco: 'B00–C99', style: 'Offen · Zentrum', level: 'Einsteiger', popular: true, moves: ['e4'], idea: 'Mit 1. e4 öffnet Weiß Linien für Dame und Königsflügel-Läufer und besetzt sofort das Zentrum.', plan: 'Entwickle Springer und Läufer zügig, kämpfe um d4 und sichere den König durch kurze Rochade.' },
+  { id: 'queens-pawn', name: 'Damenspiel', eco: 'A40–D99', style: 'Zentrum · Langfristig', level: 'Einsteiger', popular: true, moves: ['d4'], idea: '1. d4 kontrolliert zentrale Felder und öffnet die Diagonale des Damenläufers. Viele geschlossene und positionelle Systeme beginnen so.', plan: 'Unterstütze das Zentrum mit c4 oder e3, entwickle die Leichtfiguren und bereite die Rochade vor.' },
+  { id: 'ruy', name: 'Spanische Partie', eco: 'C60–C99', style: 'Strategisch · Druck', level: 'Mittel', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bb5', 'a6', 'Ba4', 'Nf6'], idea: 'Der Läufer greift den Springer c6 an, der den e5-Bauern unterstützt. Weiß baut langfristigen Druck auf das Zentrum auf.', plan: 'Weiß rochiert meist kurz und entwickelt mit Re1 und c3 weiter. Schwarz kann mit …Be7 oder …Nf6 flexibel reagieren.' },
+  { id: 'sicilian', name: 'Sizilianische Verteidigung', eco: 'B20–B99', style: 'Dynamisch · Gegenangriff', level: 'Fortgeschritten', popular: true, moves: ['e4', 'c5', 'Nf3', 'd6', 'd4', 'cxd4', 'Nxd4', 'Nf6', 'Nc3', 'a6'], idea: 'Schwarz antwortet auf 1. e4 asymmetrisch. Das führt zu ungleichen Bauernstrukturen und häufig zu dynamischem Gegenspiel.', plan: 'Schwarz sucht oft den Hebel …d5 oder Raum am Damenflügel. Weiß nutzt Entwicklungsvorsprung und offene Linien für Angriffschancen.' },
+  { id: 'french', name: 'Französische Verteidigung', eco: 'C00–C19', style: 'Solide · Bauernstruktur', level: 'Mittel', popular: true, moves: ['e4', 'e6', 'd4', 'd5', 'Nc3', 'Nf6'], idea: 'Schwarz stellt das weiße Zentrum direkt infrage. Die Bauernstruktur ist oft geschlossen und führt zu strategischen Kämpfen.', plan: 'Der typische Befreiungshebel ist …c5. Weiß versucht häufig, Raum am Königsflügel zu nutzen.' },
+  { id: 'caro', name: 'Caro-Kann', eco: 'B10–B19', style: 'Solide · Positionell', level: 'Einsteiger', popular: true, moves: ['e4', 'c6', 'd4', 'd5', 'Nc3', 'dxe4', 'Nxe4'], idea: 'Schwarz unterstützt …d5 mit dem c-Bauern und erhält meist eine gesunde, stabile Bauernstruktur.', plan: 'Entwickle die Figuren harmonisch und achte auf den passenden Moment für …c5. Weiß kann Raumvorteil nutzen, sollte aber Entwicklung nicht vernachlässigen.' },
+  { id: 'scandinavian', name: 'Skandinavische Verteidigung', eco: 'B01', style: 'Direkt · Aktiv', level: 'Einsteiger', popular: true, moves: ['e4', 'd5', 'exd5', 'Qxd5', 'Nc3', 'Qa5', 'd4', 'Nf6'], idea: 'Schwarz greift das Zentrum sofort an und nimmt nach dem Tausch oft mit der Dame zurück.', plan: 'Die Dame sollte nicht zu oft ziehen müssen. Entwickle schnell, rochiere und setze die Dame auf ein sicheres Feld.' },
+  { id: 'queens-gambit', name: 'Damengambit', eco: 'D06–D69', style: 'Zentrum · Raum', level: 'Einsteiger', popular: true, moves: ['d4', 'd5', 'c4', 'e6', 'Nc3', 'Nf6'], idea: 'Weiß bietet den c-Bauern an, um das schwarze Zentrum unter Druck zu setzen. Das ist ein Positionsangebot, kein erzwungener Bauernverlust.', plan: 'Weiß entwickelt mit Nf3 und Bg5 oder Bf4. Schwarz kann das Zentrum halten oder den Bauern auf c4 vorübergehend nehmen.' },
+  { id: 'london', name: 'Londoner System', eco: 'D00–D05', style: 'System · Aufbau', level: 'Einsteiger', popular: true, moves: ['d4', 'd5', 'Nf3', 'Nf6', 'Bf4', 'e6', 'e3'], idea: 'Weiß entwickelt den Damenläufer früh nach f4 und baut eine leicht wiedererkennbare, flexible Struktur auf.', plan: 'Typisch sind e3, c3, Bd3 und kurze Rochade. Bereite e4 vor, wenn die Stellung es zulässt.' },
+  { id: 'english', name: 'Englische Eröffnung', eco: 'A10–A39', style: 'Flexibel · Positionell', level: 'Mittel', popular: true, moves: ['c4', 'e5', 'Nc3', 'Nf6', 'g3', 'd5'], idea: 'Weiß kontrolliert das Zentrum zunächst von der Seite und hält viele Übergänge in andere Eröffnungen offen.', plan: 'Bg2 und kurze Rochade sind typische Entwicklungszüge. Weiß entscheidet später, ob d4 oder e4 sinnvoll ist.' },
+  { id: 'reti', name: 'Réti-Eröffnung', eco: 'A04–A09', style: 'Hypermodern · Flexibel', level: 'Mittel', popular: true, moves: ['Nf3', 'd5', 'g3', 'Nf6', 'Bg2', 'e6', 'O-O', 'Be7'], idea: 'Weiß kontrolliert das Zentrum zunächst mit Figuren statt es sofort mit Bauern zu besetzen.', plan: 'Bg2, O-O und c4 sind typische Ideen. Je nach schwarzem Aufbau kann Weiß später d4 oder b3 spielen.' },
+  { id: 'kings-indian', name: 'Königsindische Verteidigung', eco: 'E60–E99', style: 'Dynamisch · Angriff', level: 'Fortgeschritten', popular: true, moves: ['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'Bg7', 'e4', 'd6'], idea: 'Schwarz lässt Weiß Raum im Zentrum und greift es später mit …e5 oder …c5 an.', plan: 'Schwarz entwickelt den Läufer nach g7 und sucht Gegenspiel. Das Timing der Bauernhebel ist entscheidend.' },
+  { id: 'nimzo', name: 'Nimzo-Indische Verteidigung', eco: 'E20–E59', style: 'Strategisch · Fesselung', level: 'Fortgeschritten', moves: ['d4', 'Nf6', 'c4', 'e6', 'Nc3', 'Bb4'], idea: 'Schwarz fesselt den Springer c3 und übt Druck auf das weiße Zentrum aus.', plan: 'Schwarz kann die Bauernstruktur verändern oder Figuren aktiv entwickeln. Weiß entscheidet, wie es die Fesselung auflöst.' },
+  { id: 'grunfeld', name: 'Grünfeld-Indische Verteidigung', eco: 'D70–D99', style: 'Aktiv · Zentrum angreifen', level: 'Fortgeschritten', moves: ['d4', 'Nf6', 'c4', 'g6', 'Nc3', 'd5'], idea: 'Schwarz erlaubt ein großes weißes Zentrum und greift es anschließend mit Figuren und Bauernhebeln an.', plan: 'Druck auf d4 aufbauen und die Läuferdiagonale g7–a1 nutzen. Weiß muss das Zentrum aktiv behaupten.' },
+  { id: 'slav', name: 'Slawische Verteidigung', eco: 'D10–D19', style: 'Solide · Entwicklung', level: 'Mittel', moves: ['d4', 'd5', 'c4', 'c6', 'Nf3', 'Nf6', 'Nc3', 'dxc4'], idea: 'Schwarz unterstützt d5 mit dem c-Bauern und hält den Damenläufer zunächst frei.', plan: 'Schwarz versucht den c4-Bauern kontrolliert zurückzugeben oder zu halten und entwickelt zügig. Weiß baut Druck im Zentrum auf.' },
+  { id: 'dutch', name: 'Holländische Verteidigung', eco: 'A80–A99', style: 'Aggressiv · Königsflügel', level: 'Fortgeschritten', moves: ['d4', 'f5', 'c4', 'Nf6', 'Nc3', 'e6'], idea: 'Schwarz kontrolliert e4 und signalisiert früh Gegenspiel am Königsflügel.', plan: 'Entwickle zügig und sichere den König. Der Vorstoß …e5 oder ein Angriff am Königsflügel kann später wichtig werden.' },
+  { id: 'pirc', name: 'Pirc-Verteidigung', eco: 'B07–B09', style: 'Hypermodern · Konter', level: 'Mittel', moves: ['e4', 'd6', 'd4', 'Nf6', 'Nc3', 'g6'], idea: 'Schwarz gibt Weiß Raum und greift das Zentrum später aus der Distanz an.', plan: 'Läufer nach g7, kurze Rochade und gezielte Gegenstöße mit …c5 oder …e5.' },
+  { id: 'vienna', name: 'Wiener Partie', eco: 'C25–C29', style: 'Aktiv · Angriff', level: 'Einsteiger', moves: ['e4', 'e5', 'Nc3', 'Nf6', 'f4', 'd5'], idea: 'Weiß entwickelt den Springer früh nach c3 und kann mit f4 direkt um das Zentrum kämpfen.', plan: 'Weiß sollte Entwicklung und Königssicherheit im Blick behalten. Schwarz kann mit …d5 energisch kontern.' },
+  { id: 'scotch', name: 'Schottische Partie', eco: 'C45', style: 'Offen · Taktisch', level: 'Einsteiger', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'd4', 'exd4', 'Nxd4'], idea: 'Weiß öffnet das Zentrum früh und erhält aktive Figurenentwicklung.', plan: 'Nutze offene Linien und entwickle zügig. Schwarz sollte das Zentrum nicht kampflos aufgeben.' },
+  { id: 'kings-gambit', name: 'Königsgambit', eco: 'C30–C39', style: 'Scharf · Angriff', level: 'Mittel', moves: ['e4', 'e5', 'f4', 'exf4', 'Nf3'], idea: 'Weiß opfert den f-Bauern für schnelle Entwicklung und Angriffschancen am Königsflügel.', plan: 'Schnell entwickeln und den König sichern. Schwarz versucht, das Mehrmaterial zu behaupten und den Angriff zu neutralisieren.' },
+  { id: 'petrov', name: 'Russische Verteidigung', eco: 'C42–C43', style: 'Solide · Symmetrisch', level: 'Mittel', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nf6', 'Nxe5', 'd6', 'Nf3'], idea: 'Schwarz greift den e4-Bauern direkt an und sucht eine solide, ausgeglichene Stellung.', plan: 'Schwarz entwickelt ruhig und gleicht den weißen Raumvorteil aus. Weiß sollte den Entwicklungsvorsprung nutzen.' },
+  { id: 'philidor', name: 'Philidor-Verteidigung', eco: 'C41', style: 'Solide · Konter', level: 'Einsteiger', popular: true, moves: ['e4', 'e5', 'Nf3', 'd6', 'Nc3', 'Nf6'], idea: 'Schwarz stützt den e5-Bauern mit …d6 und erhält eine kompakte Stellung.', plan: 'Schwarz entwickelt sich ruhig und sucht später den Befreiungshebel …d5. Weiß nutzt Raum und Entwicklung.' },
+  { id: 'two-knights', name: 'Zweispringerspiel', eco: 'C55–C59', style: 'Taktisch · Aktiv', level: 'Mittel', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Bc4', 'Nf6'], idea: 'Schwarz entwickelt beide Springer aktiv und greift den e4-Bauern an, statt passiv zu verteidigen.', plan: 'Beide Seiten müssen auf taktische Motive rund um f7 und e4 achten. Entwicklung und Königssicherheit sind entscheidend.' },
+  { id: 'alekhine', name: 'Aljechin-Verteidigung', eco: 'B02–B05', style: 'Provokativ · Konter', level: 'Mittel', moves: ['e4', 'Nf6', 'e5', 'Nd5', 'd4', 'd6'], idea: 'Schwarz lockt die weißen Bauern nach vorne und versucht, sie später anzugreifen.', plan: 'Schwarz entwickelt Gegenspiel gegen das Zentrum. Weiß sollte Raum halten, aber Überdehnung vermeiden.' },
+  { id: 'catalan', name: 'Katalanische Eröffnung', eco: 'E00–E09', style: 'Langfristiger Druck', level: 'Fortgeschritten', moves: ['d4', 'Nf6', 'c4', 'e6', 'g3', 'd5', 'Bg2'], idea: 'Weiß kombiniert ein Damengambit-Zentrum mit dem Fianchetto des Königsflügelläufers.', plan: 'Langfristiger Druck auf der langen Diagonale und dem Damenflügel ist typisch. Geduld und gute Figurenfelder zählen.' },
+  { id: 'four-knights', name: 'Vierspringerspiel', eco: 'C47–C49', style: 'Natürlich · Entwicklung', level: 'Einsteiger', popular: true, moves: ['e4', 'e5', 'Nf3', 'Nc6', 'Nc3', 'Nf6'], idea: 'Beide Seiten entwickeln ihre Springer auf natürliche Felder und kämpfen um das Zentrum.', plan: 'Entwickle den Läufer, rochiere und entscheide dann, ob d4 oder ein ruhiger Aufbau besser ist.' },
+  { id: 'queens-indian', name: 'Damenindische Verteidigung', eco: 'E12–E19', style: 'Hypermodern · Solide', level: 'Fortgeschritten', moves: ['d4', 'Nf6', 'c4', 'e6', 'Nf3', 'b6'], idea: 'Schwarz entwickelt den Damenläufer über b7 und kontrolliert damit wichtige zentrale Felder.', plan: 'Läufer nach b7, sichere Entwicklung und Druck auf e4. Weiß versucht, Raum und Zentrumsvorteil zu nutzen.' },
+  { id: 'benoni', name: 'Moderne Benoni-Verteidigung', eco: 'A60–A79', style: 'Asymmetrisch · Aktiv', level: 'Fortgeschritten', moves: ['d4', 'Nf6', 'c4', 'c5', 'd5', 'e6', 'Nc3', 'exd5', 'cxd5', 'd6'], idea: 'Schwarz akzeptiert eine asymmetrische Bauernstruktur und sucht aktives Figurenspiel gegen das weiße Zentrum.', plan: 'Schwarz spielt oft …b5 oder …Nbd7 und sucht Gegenspiel am Damenflügel. Weiß nutzt Raum und mögliche Vorstöße im Zentrum.' },
+  { id: 'trompowsky', name: 'Trompowsky-Angriff', eco: 'A45', style: 'Ungewöhnlich · Aktiv', level: 'Mittel', moves: ['d4', 'Nf6', 'Bg5', 'e6', 'e4'], idea: 'Weiß entwickelt den Läufer früh nach g5 und stellt Schwarz vor konkrete Fragen.', plan: 'Weiß nutzt Raum und Entwicklung, sollte aber auf die eigene Königssicherheit achten. Schwarz kann den Läufer mit …h6 oder …d5 befragen.' },
 ]
 
-const TRAINING_STORAGE_KEY = 'chesslab-training-progress-v1'
 const OPENING_STORAGE_KEY = 'chesslab-opening-favorites-v1'
-function loadTrainingProgress(): string[] {
-  try { const value = JSON.parse(localStorage.getItem(TRAINING_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [] } catch { return [] }
-}
+const MATE_PUZZLE_STATS_KEY = 'chesslab-mate-puzzle-stats-v1'
 function loadOpeningFavorites(): string[] {
   try { const value = JSON.parse(localStorage.getItem(OPENING_STORAGE_KEY) || '[]'); return Array.isArray(value) ? value.filter((id): id is string => typeof id === 'string') : [] } catch { return [] }
 }
@@ -211,13 +223,11 @@ function App() {
   const [analysisRunning, setAnalysisRunning] = useState(false)
   const [gameArchive, setGameArchive] = useState<ArchivedGame[]>(loadGameArchive)
   const [selectedArchiveId, setSelectedArchiveId] = useState<string | null>(null)
-  const [trainingProgress, setTrainingProgress] = useState<string[]>(loadTrainingProgress)
-  const [trainingIndex, setTrainingIndex] = useState(0)
-  const [trainingAnswer, setTrainingAnswer] = useState<number | null>(null)
-  const [trainingLevel, setTrainingLevel] = useState<'Alle' | TrainingQuestion['level']>('Alle')
+  const [matePuzzleStats, setMatePuzzleStats] = useState<MatePuzzleStats>(loadMatePuzzleStats)
   const [openingFavorites, setOpeningFavorites] = useState<string[]>(loadOpeningFavorites)
   const [selectedOpeningId, setSelectedOpeningId] = useState('italian')
   const [openingFilter, setOpeningFilter] = useState('Alle')
+  const [openingSearch, setOpeningSearch] = useState('')
   const [archiveMessage, setArchiveMessage] = useState('Abgeschlossene Partien werden hier automatisch gespeichert.')
   const archivedFenRef = useRef<string | null>(null)
   const analysisWorkerRef = useRef<Worker | null>(null)
@@ -385,10 +395,10 @@ function App() {
 
   useEffect(() => {
     try {
-      localStorage.setItem(TRAINING_STORAGE_KEY, JSON.stringify(trainingProgress))
+      localStorage.setItem(MATE_PUZZLE_STATS_KEY, JSON.stringify(matePuzzleStats))
       localStorage.setItem(OPENING_STORAGE_KEY, JSON.stringify(openingFavorites))
     } catch { /* Local progress is optional. */ }
-  }, [trainingProgress, openingFavorites])
+  }, [matePuzzleStats, openingFavorites])
 
   // Persist settings and the local ChessLab rating.
   useEffect(() => {
@@ -681,10 +691,15 @@ function App() {
   const isHumanTurn = playMode === 'local' || game.turn() === playerColor
   const isThinking = playMode === 'computer' && !isHumanTurn && !game.isGameOver()
 
-  const filteredTraining = trainingLevel === 'Alle' ? TRAINING_QUESTIONS : TRAINING_QUESTIONS.filter(item => item.level === trainingLevel)
-  const currentTraining = filteredTraining[trainingIndex % Math.max(1, filteredTraining.length)]
   const selectedOpening = OPENINGS.find(item => item.id === selectedOpeningId) || OPENINGS[0]
-  const filteredOpenings = openingFilter === 'Alle' ? OPENINGS : OPENINGS.filter(item => item.level === openingFilter)
+  const filteredOpenings = OPENINGS.filter(item => {
+    const matchesFilter = openingFilter === 'Alle'
+      || (openingFilter === 'Beliebt' && Boolean(item.popular))
+      || (openingFilter === 'Favoriten' && openingFavorites.includes(item.id))
+      || item.level === openingFilter
+    const matchesSearch = `${item.name} ${item.eco} ${item.style}`.toLowerCase().includes(openingSearch.toLowerCase().trim())
+    return matchesFilter && matchesSearch
+  })
   const archiveInsights = useMemo(() => {
     const results = { white: 0, black: 0, draws: 0, totalMoves: 0, openings: {} as Record<string, number> }
     for (const item of gameArchive) {
@@ -695,11 +710,10 @@ function App() {
       try {
         const parsed = new Chess()
         parsed.loadPgn(item.pgn)
-        const firstMoves = parsed.history().slice(0, 6).join(' ')
-        const match = OPENINGS.find(opening => {
-          const signature = opening.moves.slice(0, 2).map(move => move.replace(/^\d+\. /, '')).join(' ')
-          return firstMoves.startsWith(signature)
-        })
+        const playedMoves = parsed.history()
+        const match = OPENINGS
+          .filter(opening => opening.moves.length <= playedMoves.length && opening.moves.every((move, index) => playedMoves[index] === move))
+          .sort((a, b) => b.moves.length - a.moves.length)[0]
         const name = match?.name || 'Andere / nicht erkannt'
         results.openings[name] = (results.openings[name] || 0) + 1
       } catch { /* Ignore malformed imported PGNs in insights. */ }
@@ -708,19 +722,6 @@ function App() {
   }, [gameArchive])
   const openingEntries = Object.entries(archiveInsights.openings) as [string, number][]
   const topOpening = openingEntries.sort((a, b) => b[1] - a[1])[0]
-
-  function answerTraining(index: number) {
-    if (!currentTraining || trainingAnswer !== null) return
-    setTrainingAnswer(index)
-    if (index === currentTraining.answer && !trainingProgress.includes(currentTraining.id)) {
-      setTrainingProgress(previous => [...previous, currentTraining.id])
-    }
-  }
-
-  function nextTrainingQuestion() {
-    setTrainingIndex(value => (value + 1) % Math.max(1, filteredTraining.length))
-    setTrainingAnswer(null)
-  }
 
   function toggleOpeningFavorite(id: string) {
     setOpeningFavorites(previous => previous.includes(id) ? previous.filter(item => item !== id) : [...previous, id])
@@ -1184,69 +1185,36 @@ function App() {
             </section>
           )}
           {activeTab === 'training' && (
-            <section className="feature-page training-page">
-              <div className="feature-icon">◎</div><span className="eyebrow">CHESSLAB ACADEMY</span>
-              <h2>Training, das dich besser macht.</h2>
-              <p>Kurze Schachlektionen zu Taktik, Strategie und Mattbildern. Dein Fortschritt wird lokal auf diesem Gerät gespeichert.</p>
-              <div className="stats-overview">
-                <div className="stat-tile"><span>AUFGABEN GELÖST</span><strong>{trainingProgress.length}</strong><small>von {TRAINING_QUESTIONS.length} Lernkarten</small></div>
-                <div className="stat-tile"><span>FORTSCHRITT</span><strong>{Math.round(trainingProgress.length / TRAINING_QUESTIONS.length * 100)}%</strong><small>Dein persönlicher Lernstand</small></div>
-                <div className="stat-tile"><span>NOCH OFFEN</span><strong>{TRAINING_QUESTIONS.length - trainingProgress.length}</strong><small>Neue Konzepte entdecken</small></div>
-              </div>
-              <div className="training-toolbar">
-                <div className="section-heading"><h3>Taktik & Wissen</h3><span>{filteredTraining.length} Lernkarten</span></div>
-                <select value={trainingLevel} onChange={event => { setTrainingLevel(event.target.value as typeof trainingLevel); setTrainingIndex(0); setTrainingAnswer(null) }}>
-                  <option>Alle</option><option>Einsteiger</option><option>Mittel</option><option>Fortgeschritten</option>
-                </select>
-              </div>
-              {currentTraining && (
-                <article className="training-question-card card-surface">
-                  <div className="training-question-meta"><span className="eyebrow">{currentTraining.topic.toUpperCase()}</span><span className="training-level">{currentTraining.level}</span><span>{trainingProgress.includes(currentTraining.id) ? '✓ Bereits gelöst' : `Karte ${trainingIndex + 1} / ${filteredTraining.length}`}</span></div>
-                  <h3>{currentTraining.prompt}</h3>
-                  <div className="training-answers">
-                    {currentTraining.choices.map((choice, index) => (
-                      <button key={choice} className={`training-answer ${trainingAnswer === index ? (index === currentTraining.answer ? 'correct' : 'incorrect') : ''} ${trainingAnswer !== null && index === currentTraining.answer ? 'correct' : ''}`} onClick={() => answerTraining(index)} disabled={trainingAnswer !== null}>
-                        <span>{String.fromCharCode(65 + index)}</span>{choice}
-                      </button>
-                    ))}
-                  </div>
-                  {trainingAnswer !== null && (
-                    <div className={`training-explanation ${trainingAnswer === currentTraining.answer ? 'is-correct' : 'is-wrong'}`}>
-                      <strong>{trainingAnswer === currentTraining.answer ? 'Richtig erkannt!' : 'Noch nicht ganz.'}</strong><p>{currentTraining.explanation}</p>
-                      <button className="primary-button" onClick={nextTrainingQuestion}>Nächste Aufgabe →</button>
-                    </div>
-                  )}
-                </article>
-              )}
-              <div className="feature-grid">
-                <div className="feature-card"><span className="eyebrow">TAKTIK</span><h3>Erkenne Muster</h3><p>Gabeln, Fesselungen, Abzüge und Zwischenzüge gehören zu den wichtigsten taktischen Motiven.</p></div>
-                <div className="feature-card"><span className="eyebrow">ROUTINE</span><h3>Lieber regelmäßig</h3><p>Ein paar bewusst gelöste Aufgaben täglich helfen mehr als viele Züge ohne Nachdenken.</p></div>
-              </div>
-            </section>
+            <PuzzleTrainer stats={matePuzzleStats} onStatsChange={setMatePuzzleStats} />
           )}
           {activeTab === 'openings' && (
-            <section className="feature-page openings-page">
-              <div className="feature-icon">▤</div><span className="eyebrow">OPENING EXPLORER</span>
-              <h2>Finde deinen Eröffnungsstil.</h2><p>Eine kompakte Bibliothek mit typischen Zugfolgen, Ideen und Plänen. Markiere Linien, die du lernen möchtest.</p>
-              <div className="opening-toolbar">
-                <select value={openingFilter} onChange={event => setOpeningFilter(event.target.value)}><option>Alle</option><option>Einsteiger</option><option>Mittel</option><option>Fortgeschritten</option></select>
-                <span>{filteredOpenings.length} Eröffnungen · {openingFavorites.length} Favoriten</span>
+            <section className="feature-page openings-page opening-explorer-page">
+              <div className="opening-hero">
+                <div><span className="eyebrow">CHESSLAB OPENING EXPLORER</span><h2>Finde deine <em>Eröffnung.</em></h2><p>Entdecke {OPENINGS.length} klassische und moderne Systeme. Jede Auswahl zeigt dir eine echte Brettstellung, die Zugfolge und den strategischen Grundplan.</p></div>
+                <div className="opening-hero-count"><strong>{OPENINGS.length}</strong><span>ERÖFFNUNGEN</span><small>{OPENINGS.filter(item => item.popular).length} besonders beliebt</small></div>
               </div>
-              <div className="opening-library">
+              <div className="opening-toolbar opening-toolbar-expanded">
+                <input type="search" value={openingSearch} onChange={event => setOpeningSearch(event.target.value)} placeholder="Eröffnung suchen …" aria-label="Eröffnungen suchen" />
+                <select value={openingFilter} onChange={event => setOpeningFilter(event.target.value)}><option value="Alle">Alle Eröffnungen</option><option value="Beliebt">Beliebteste</option><option value="Favoriten">Meine Favoriten</option><option value="Einsteiger">Einsteiger</option><option value="Mittel">Mittel</option><option value="Fortgeschritten">Fortgeschritten</option></select>
+                <span>{filteredOpenings.length} von {OPENINGS.length} · {openingFavorites.length} Favoriten</span>
+              </div>
+              <div className="opening-library opening-library-premium">
                 <div className="opening-list card-surface">
-                  {filteredOpenings.map(opening => (
+                  {filteredOpenings.length ? filteredOpenings.map(opening => (
                     <button key={opening.id} className={`opening-list-item ${selectedOpeningId === opening.id ? 'active' : ''}`} onClick={() => setSelectedOpeningId(opening.id)}>
-                      <span><strong>{opening.name}</strong><small>{opening.eco} · {opening.level}</small></span><span>{openingFavorites.includes(opening.id) ? '★' : '›'}</span>
+                      <span className="opening-list-copy"><strong>{opening.name}</strong><small>{opening.eco} · {opening.level}</small>{opening.popular && <em className="opening-popular-tag">Beliebt</em>}</span><span className="opening-list-symbol">{openingFavorites.includes(opening.id) ? '★' : '›'}</span>
                     </button>
-                  ))}
+                  )) : <p className="empty-state opening-empty">Keine passende Eröffnung gefunden.</p>}
                 </div>
                 <article className="opening-detail card-surface">
-                  <div className="opening-detail-top"><span className="eyebrow">{selectedOpening.eco}</span><button className={`favorite-button ${openingFavorites.includes(selectedOpening.id) ? 'active' : ''}`} onClick={() => toggleOpeningFavorite(selectedOpening.id)}>{openingFavorites.includes(selectedOpening.id) ? '★ Gespeichert' : '☆ Merken'}</button></div>
-                  <h3>{selectedOpening.name}</h3><span className="opening-style">{selectedOpening.style} · {selectedOpening.level}</span>
-                  <div className="opening-moves">{selectedOpening.moves.map((move, index) => <span key={`${selectedOpening.id}-${index}`}>{move}</span>)}</div>
-                  <div className="opening-idea"><strong>Grundidee</strong><p>{selectedOpening.idea}</p></div>
-                  <div className="opening-idea"><strong>Typischer Plan</strong><p>{selectedOpening.plan}</p></div>
-                  <p className="analysis-note">Die Zugfolge ist ein Einstieg in die Eröffnung, keine vollständige Theorievariante. Prüfe konkrete Abweichungen immer anhand der aktuellen Stellung.</p>
+                  <div className="opening-detail-top"><div><span className="eyebrow">{selectedOpening.eco}</span><span className="opening-style">{selectedOpening.style} · {selectedOpening.level}</span></div><button className={`favorite-button ${openingFavorites.includes(selectedOpening.id) ? 'active' : ''}`} onClick={() => toggleOpeningFavorite(selectedOpening.id)}>{openingFavorites.includes(selectedOpening.id) ? '★ Gespeichert' : '☆ Merken'}</button></div>
+                  <h3>{selectedOpening.name}</h3>
+                  <div className="opening-visual-layout">
+                    <div className="opening-board-wrap"><OpeningPositionBoard moves={selectedOpening.moves} /><span className="opening-board-caption">Stellung nach {selectedOpening.moves.length} Halbzügen</span></div>
+                    <div className="opening-visual-copy"><span className="eyebrow">TYPISCHE ZUGFOLGE</span><div className="opening-moves opening-moves-numbered">{selectedOpening.moves.map((move, index) => <span key={`${selectedOpening.id}-${index}`}><small>{index % 2 === 0 ? `${Math.floor(index / 2) + 1}.` : '…'}</small>{move}</span>)}</div><div className="opening-idea"><strong>Grundidee</strong><p>{selectedOpening.idea}</p></div></div>
+                  </div>
+                  <div className="opening-idea opening-plan"><strong>Typischer Plan</strong><p>{selectedOpening.plan}</p></div>
+                  <p className="analysis-note">Das Diagramm zeigt eine typische Grundstellung, keine vollständige Theorievariante. Der Filter „Beliebt“ hebt häufig gespielte Systeme hervor; Zugfolgen können in echten Partien abweichen.</p>
                 </article>
               </div>
             </section>
@@ -1259,6 +1227,7 @@ function App() {
                 <div className="stat-tile"><span>GEWERTETE PARTIEN</span><strong>{ratingProfile.ratedGames}</strong><small>{ratingProfile.wins} Siege · {ratingProfile.draws} Remis · {ratingProfile.losses} Niederlagen</small></div>
                 <div className="stat-tile"><span>PUNKTEQUOTE</span><strong>{ratingProfile.ratedGames ? Math.round((ratingProfile.wins + ratingProfile.draws * 0.5) / ratingProfile.ratedGames * 100) : 0}%</strong><small>Siege plus halbe Remis</small></div>
                 <div className="stat-tile"><span>PARTIEN IM ARCHIV</span><strong>{gameArchive.length}</strong><small>{archiveInsights.totalMoves} Halbzüge insgesamt</small></div>
+                <div className="stat-tile"><span>MATT-AUFGABEN GELÖST</span><strong>{matePuzzleStats.solved}</strong><small>Beste Serie: {matePuzzleStats.bestStreak}</small></div>
               </div>
               <div className="stats-two-column">
                 <div className="rating-history-card"><div className="section-heading"><h3>Rating-Verlauf</h3><span>Letzte {ratingProfile.ratingHistory.length} Werte</span></div><div className="rating-chart">{ratingProfile.ratingHistory.map((value, index) => {
