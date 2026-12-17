@@ -1741,3 +1741,87 @@ textarea:focus {
     font-size: 9px;
   }
 }
+
+/* CHESSLAB — MOBILE OVERFLOW FIX */
+@media (max-width: 850px) {
+  html,
+  body,
+  #root {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    overflow-x: hidden;
+  }
+
+  .app-shell {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    padding: 0;
+    overflow-x: hidden;
+  }
+
+  .topbar,
+  .main-layout,
+  .content {
+    width: 100%;
+    max-width: 100%;
+    min-width: 0;
+    box-sizing: border-box;
+  }
+
+  .main-layout {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0;
+    padding: 0 14px;
+  }
+
+  .content,
+  .play-layout,
+  .board-column,
+  .board-frame,
+  .game-sidebar,
+  .feature-page {
+    min-width: 0;
+    max-width: 100%;
+    box-sizing: border-box;
+  }
+
+  .play-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-status-card,
+  .opponent-settings {
+    grid-column: auto;
+  }
+
+  img {
+    max-width: 100%;
+  }
+}
+
+@media (max-width: 560px) {
+  .main-layout {
+    padding: 0 10px;
+  }
+
+  .topbar {
+    padding: 0 12px;
+  }
+
+  .sidebar,
+  .sidebar nav {
+    min-width: 0;
+    max-width: 100%;
+  }
+
+  .content {
+    padding-left: 0;
+    padding-right: 0;
+  }
+}
