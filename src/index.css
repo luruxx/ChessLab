@@ -1825,3 +1825,112 @@ textarea:focus {
     padding-right: 0;
   }
 }
+
+
+/* CHESSLAB — DEFINITIVE RESPONSIVE ROOT FIX */
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  width: 100% !important;
+  min-width: 0 !important;
+  max-width: 100% !important;
+  margin: 0 !important;
+  padding: 0 !important;
+}
+
+html,
+body {
+  overflow-x: hidden;
+}
+
+body {
+  min-width: 320px;
+}
+
+#root {
+  text-align: left;
+}
+
+.app-shell {
+  width: 100% !important;
+  max-width: 100% !important;
+  min-width: 0 !important;
+  margin: 0 !important;
+  overflow-x: clip;
+}
+
+@media (max-width: 850px) {
+  .topbar {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .main-layout {
+    display: grid;
+    width: 100% !important;
+    max-width: 100% !important;
+    min-width: 0 !important;
+    grid-template-columns: minmax(0, 1fr) !important;
+    gap: 0;
+    margin: 0 auto;
+    padding: 0 12px;
+  }
+
+  .sidebar,
+  .content,
+  .play-layout,
+  .board-column,
+  .game-sidebar,
+  .feature-page {
+    width: 100%;
+    min-width: 0 !important;
+    max-width: 100%;
+  }
+
+  .play-layout {
+    grid-template-columns: minmax(0, 1fr) !important;
+  }
+
+  .game-sidebar {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .game-status-card,
+  .opponent-settings {
+    grid-column: auto;
+  }
+
+  .board-frame {
+    width: 100% !important;
+    max-width: 100%;
+  }
+
+  .chessboard {
+    width: 100%;
+    max-width: 100%;
+    aspect-ratio: 1 / 1;
+  }
+}
+
+@media (max-width: 560px) {
+  .main-layout {
+    padding: 0 9px;
+  }
+
+  .content {
+    padding-left: 0;
+    padding-right: 0;
+  }
+
+  .welcome {
+    width: 100%;
+    min-width: 0;
+  }
+}
