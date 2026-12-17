@@ -450,7 +450,7 @@ useEffect(() => {
   useEffect(() => {
     let worker: Worker
     try {
-      worker = new Worker('/stockfish/stockfish-19-lite-single.js')
+      worker = new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`)
     } catch {
       setEngineStatus('Stockfish konnte nicht gestartet werden.')
       return
@@ -803,7 +803,11 @@ const applied = nextGame.move({
                         event.dataTransfer.setData('text/plain', square)
                       }}
                     >
-                      <img src={`/pieces/neo/${piece.color}${piece.type}.png`} alt="" draggable={false} />
+                      <img
+  src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`}
+  alt=""
+  draggable={false}
+/>
                     </span>
                   )}
                 </div>
@@ -855,7 +859,7 @@ const applied = nextGame.move({
                 {piece && (
                   <span className={`piece ${piece.color === 'w' ? 'white-piece' : 'black-piece'}`}>
                     <img
-                      src={`/pieces/neo/${piece.color}${piece.type}.png`}
+                      src={`${import.meta.env.BASE_URL}pieces/neo/${piece.color}${piece.type}.png`}
                       alt=""
                       draggable={false}
                     />
@@ -1028,7 +1032,7 @@ const applied = nextGame.move({
     }
 
     analysisWorkerRef.current?.terminate()
-    const worker = new Worker('/stockfish/stockfish-19-lite-single.js')
+    const worker = new Worker(`${import.meta.env.BASE_URL}stockfish/stockfish-19-lite-single.js`)
     analysisWorkerRef.current = worker
     setAnalysisMoves([])
     setAnalysisRunning(true)
